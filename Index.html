@@ -1,0 +1,3842 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>я тебя люблю</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030205;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: none;
+      cursor: grab;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body.dragging { cursor: grabbing; }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+    #bg { z-index: 1; }
+    #smoke { z-index: 2; mix-blend-mode: screen; }
+    #glow {
+      z-index: 3;
+      filter: blur(5px);
+      opacity: 0.36;
+      mix-blend-mode: screen;
+    }
+    #scene { z-index: 4; }
+    #fx { z-index: 6; }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 7;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 48%, transparent 45%, rgba(1, 0, 3, 0.70) 100%);
+    }
+
+    /* === НАДПИСЬ «я тебя люблю» — НАД КАЖДЫМИ ЦВЕТАМИ, СТРОГО ПО ЦЕНТРУ === */
+    .title-wrap {
+      position: fixed;
+      top: max(60px, 7.8vh);
+      left: 0;
+      right: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 14;
+      pointer-events: none;
+      padding: 0 16px;
+    }
+    .title {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.11em;
+      letter-spacing: 0;
+      font-family: Georgia, "Times New Roman", "Palatino Linotype", serif;
+      font-size: clamp(22px, 6.0vw, 35px);
+      font-weight: 400;
+      line-height: 1.18;
+      color: #fdecf2;
+      text-align: center;
+    }
+    .letter {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(14px) scale(0.85);
+      filter: blur(9px);
+      text-shadow:
+        0 0 12px var(--glow-soft, rgba(255, 72, 126, 0.56)),
+        0 0 26px var(--glow-deep, rgba(205, 16, 68, 0.28));
+      will-change: transform, opacity, filter;
+    }
+    .letter.space { width: 0.34em; }
+
+    .title-wrap.phase-enter .letter {
+      animation: letterReveal 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation-delay: calc(var(--i) * 86ms);
+    }
+    .title-wrap.phase-idle .letter {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      filter: blur(0);
+      animation: letterSilkShimmer 4.44s ease-in-out infinite;
+      animation-delay: calc(var(--i) * 110ms);
+    }
+
+    @keyframes letterReveal {
+      0% {
+        opacity: 0;
+        transform: translateY(15px) scale(0.83);
+        filter: blur(9px);
+        color: #fff6e8;
+        text-shadow: 0 0 22px var(--glow-bright, rgba(255, 200, 180, 0.92)), 0 0 38px var(--glow-soft, rgba(255, 72, 126, 0.70));
+      }
+      58% {
+        opacity: 1;
+        color: #fff8fa;
+        text-shadow: 0 0 16px var(--glow-bright, rgba(255, 175, 204, 0.80)), 0 0 32px var(--glow-soft, rgba(255, 72, 126, 0.48));
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+        color: #fdecf2;
+        text-shadow: 0 0 10px var(--glow-soft, rgba(255, 72, 126, 0.50)), 0 0 24px var(--glow-deep, rgba(205, 16, 68, 0.25));
+      }
+    }
+
+    @keyframes letterSilkShimmer {
+      0%, 100% {
+        transform: translateY(0);
+        color: #fae1eb;
+        text-shadow: 0 0 9px var(--glow-soft, rgba(255, 72, 126, 0.42)), 0 0 22px var(--glow-deep, rgba(205, 16, 68, 0.20));
+      }
+      38% {
+        transform: translateY(-2.2px);
+        color: #ffffff;
+        text-shadow:
+          0 0 13px var(--glow-bright, rgba(255, 224, 198, 0.92)),
+          0 0 26px var(--glow-soft, rgba(255, 88, 142, 0.68)),
+          0 0 44px var(--glow-deep, rgba(205, 16, 68, 0.34));
+      }
+      68% {
+        transform: translateY(0.4px);
+        color: #fdeaf1;
+        text-shadow: 0 0 10px var(--glow-soft, rgba(255, 72, 126, 0.48)), 0 0 23px var(--glow-deep, rgba(205, 16, 68, 0.22));
+      }
+    }
+
+    /* Полоска с сердечком — строго по центру под заголовком */
+    .title-accent {
+      margin-top: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      opacity: 0;
+      transform: scaleX(0.2);
+      transition: opacity 0.95s ease, transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .title-wrap.phase-enter .title-accent,
+    .title-wrap.phase-idle .title-accent {
+      opacity: 0.92;
+      transform: scaleX(1);
+    }
+    .accent-line {
+      width: clamp(54px, 16vw, 96px);
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent-line, rgba(255, 145, 185, 0.80)), transparent);
+      transition: background 0.5s ease;
+    }
+    .accent-heart {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      font-size: 12px;
+      line-height: 1;
+      color: var(--accent-heart, #ffd3e3);
+      text-shadow: 0 0 11px var(--glow-soft, rgba(255, 84, 138, 0.85));
+      transition: transform 0.12s ease, color 0.5s ease;
+    }
+
+    /* === СТРЕЛКИ ПЕРЕКЛЮЧЕНИЯ ЦВЕТОВ === */
+    .nav-arrow {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%) scale(1);
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 200, 224, 0.24);
+      background: rgba(12, 4, 10, 0.52);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: rgba(255, 236, 244, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 22;
+      box-shadow: 0 0 18px rgba(255, 100, 150, 0.14);
+      transition:
+        opacity 0.40s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 0.25s ease,
+        box-shadow 0.25s ease,
+        background 0.25s ease;
+    }
+    .nav-arrow.left { left: clamp(10px, 3vw, 24px); }
+    .nav-arrow.right { right: clamp(10px, 3vw, 24px); }
+    .nav-arrow:hover {
+      border-color: rgba(255, 210, 230, 0.52);
+      background: rgba(24, 8, 18, 0.68);
+      box-shadow: 0 0 24px var(--glow-soft, rgba(255, 84, 138, 0.38));
+    }
+    .nav-arrow:active { transform: translateY(-50%) scale(0.88); }
+    .nav-arrow.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-50%) scale(0.76);
+    }
+    .nav-arrow svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .nav-arrow.right:not(.hidden) svg { animation: arrowNudgeR 2.6s ease-in-out infinite; }
+    .nav-arrow.left:not(.hidden) svg { animation: arrowNudgeL 2.6s ease-in-out infinite; }
+    @keyframes arrowNudgeR { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(2.5px); } }
+    @keyframes arrowNudgeL { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-2.5px); } }
+
+    /* Индикатор 5 сцен внизу */
+    .scene-dots {
+      position: fixed;
+      bottom: 2.5vh;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(12, 4, 10, 0.48);
+      border: 1px solid rgba(255, 195, 220, 0.14);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 20;
+    }
+    .scene-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      border: none;
+      padding: 0;
+      background: rgba(255, 215, 232, 0.28);
+      cursor: pointer;
+      transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease, box-shadow 0.35s ease;
+    }
+    .scene-dot.active {
+      width: 22px;
+      background: var(--accent-heart, #ffd3e3);
+      box-shadow: 0 0 10px var(--glow-soft, rgba(255, 72, 126, 0.72));
+    }
+
+    /* === КНОПКИ ВВЕРХУ СПРАВА === */
+    .controls {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      gap: 8px;
+      z-index: 22;
+    }
+    .ctrl-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 190, 218, 0.22);
+      background: rgba(12, 4, 10, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: rgba(255, 232, 240, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.2s ease, opacity 0.3s ease, border-color 0.25s ease;
+    }
+    .ctrl-btn:active { transform: scale(0.90); }
+    .ctrl-btn.hidden { opacity: 0; pointer-events: none; transform: scale(0.8); }
+    .ctrl-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .palette-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(255, 110, 160, 0.65);
+      border: 1.5px solid rgba(255, 255, 255, 0.68);
+    }
+
+    .bottom-hint {
+      position: fixed;
+      bottom: 7.4vh;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 190, 218, 0.18);
+      background: rgba(12, 4, 10, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: rgba(248, 226, 236, 0.84);
+      font-size: 12px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
+    }
+    .bottom-hint.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <canvas id="smoke"></canvas>
+  <canvas id="glow"></canvas>
+  <canvas id="scene"></canvas>
+  <canvas id="fx"></canvas>
+  <div class="vignette"></div>
+
+  <!-- Надпись «я тебя люблю» — ВСЕГДА над каждыми цветами -->
+  <div class="title-wrap" id="titleWrap">
+    <div class="title" id="title"></div>
+    <div class="title-accent">
+      <span class="accent-line"></span>
+      <span class="accent-heart" id="accentHeart">♡</span>
+      <span class="accent-line"></span>
+    </div>
+  </div>
+
+  <!-- Стрелки переключения 5 цветочных сцен -->
+  <button class="nav-arrow left hidden" id="navPrev" aria-label="Предыдущий цветок">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+  </button>
+  <button class="nav-arrow right" id="navNext" aria-label="Следующий цветок">
+    <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+  </button>
+
+  <div class="scene-dots" id="sceneDots">
+    <button class="scene-dot active" data-scene="0" aria-label="Роза"></button>
+    <button class="scene-dot" data-scene="1" aria-label="Три пиона"></button>
+    <button class="scene-dot" data-scene="2" aria-label="Букет тюльпанов"></button>
+    <button class="scene-dot" data-scene="3" aria-label="Светящиеся лилии"></button>
+    <button class="scene-dot" data-scene="4" aria-label="Букет ромашек"></button>
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="themeBtn" aria-label="Сменить оттенок розы" title="Оттенок розы">
+      <span class="palette-dot" id="paletteDot"></span>
+    </button>
+    <button class="ctrl-btn" id="soundBtn" aria-label="Переключить звук" title="Музыка"></button>
+  </div>
+
+  <div class="bottom-hint" id="bottomHint">♪ нажми, чтобы включить музыку</div>
+  <audio id="bgm" loop preload="auto" playsinline></audio>
+
+  <script>
+    // === ГЛАВНЫЕ НАСТРОЙКИ ===
+    const CONFIG = {
+      titleText: 'я тебя люблю',          // Надпись сверху над КАЖДЫМИ цветами
+      petalChars: 'ЯТЕБЯЛЮБЛЮ♡',          // Буквы внутри лепестков Розы и 3 Пионов
+      musicFile: 'music.mp3',             // Аудиофайл Adele — Lovesong рядом с index.html
+      musicVolume: 0.75,
+      musicBpm: 108,                      // Темп Adele — Lovesong (~108 BPM, 1 такт = 2.222 сек)
+      roseGatherDur: 2.22,
+      roseBloomStart: 1.11,
+      roseBloomDur: 5.56,
+      roseDropTime: 7.00,
+      transitionDissolve: 1.45,
+      transitionHandoff: 1.12
+    };
+
+    // === 5 СЦЕН В НУЖНОМ ПОРЯДКЕ (ВСЕ СМОТРЯТ ВВЕРХ, ПОЛНЫЕ 360°, НАДПИСЬ «я тебя люблю» НАД КАЖДЫМИ!) ===
+    // 0: Алая 3D-Роза (буквы «ЯТЕБЯЛЮБЛЮ♡» в лепестках + 4 палитры + синхронизация под Lovesong)
+    // 1: 3 Разноцветных 3D-Пиона (2-е по порядку! Буквы «ЯТЕБЯЛЮБЛЮ♡» в лепестках + золотистые сердцевины)
+    // 2: Букет 13 Тюльпанов в круговой 360° крафтовой обёртке (яркая сочная алмазная мозаика)
+    // 3: 4 Светящиеся 3D-Лилии Stargazer (яркая алмазная мозаика + дымчатое сияние на фоне)
+    // 4: 15 Белых 3D-Ромашек с золотистым бантом (точное появление прилётом лепестков слева сверху + закатный золотой перелив)
+    const SCENES = [
+      {
+        id: 0, name: 'Роза', isTextMode: true, basePitch: 0.54, camDist: 5.6, cyFrac: 0.49,
+        halo: [228, 34, 88], bgCore: '#15030c', bgMid: '#070208', bgEdge: '#020104',
+        glowSoft: 'rgba(255, 76, 130, 0.58)', glowDeep: 'rgba(210, 18, 72, 0.30)',
+        glowBright: 'rgba(255, 218, 200, 0.94)', accentLine: 'rgba(255, 148, 188, 0.80)', accentHeart: '#ffd3e3'
+      },
+      {
+        id: 1, name: 'Пионы', isTextMode: true, basePitch: 0.46, camDist: 6.0, cyFrac: 0.50,
+        halo: [232, 96, 180], bgCore: '#150512', bgMid: '#08020b', bgEdge: '#020104',
+        glowSoft: 'rgba(255, 128, 198, 0.60)', glowDeep: 'rgba(186, 46, 142, 0.30)',
+        glowBright: 'rgba(255, 236, 224, 0.95)', accentLine: 'rgba(255, 178, 220, 0.82)', accentHeart: '#ffe0f2'
+      },
+      {
+        id: 2, name: 'Тюльпаны', isTextMode: false, basePitch: 0.32, camDist: 6.2, cyFrac: 0.52,
+        halo: [252, 96, 134], bgCore: '#19050c', bgMid: '#090207', bgEdge: '#020104',
+        glowSoft: 'rgba(255, 122, 152, 0.62)', glowDeep: 'rgba(220, 48, 92, 0.32)',
+        glowBright: 'rgba(255, 236, 224, 0.96)', accentLine: 'rgba(255, 180, 198, 0.84)', accentHeart: '#ffe2ea'
+      },
+      {
+        id: 3, name: 'Лилии', isTextMode: false, basePitch: 0.32, camDist: 6.3, cyFrac: 0.51,
+        halo: [242, 76, 186], bgCore: '#170416', bgMid: '#08020c', bgEdge: '#020104',
+        glowSoft: 'rgba(250, 114, 210, 0.62)', glowDeep: 'rgba(182, 38, 152, 0.34)',
+        glowBright: 'rgba(255, 236, 250, 0.96)', accentLine: 'rgba(255, 172, 232, 0.84)', accentHeart: '#ffdef6'
+      },
+      {
+        id: 4, name: 'Ромашки', isTextMode: false, basePitch: 0.27, camDist: 6.35, cyFrac: 0.51,
+        halo: [242, 196, 108], bgCore: '#130f07', bgMid: '#070504', bgEdge: '#020203',
+        glowSoft: 'rgba(255, 204, 112, 0.58)', glowDeep: 'rgba(196, 128, 36, 0.30)',
+        glowBright: 'rgba(255, 248, 224, 0.95)', accentLine: 'rgba(255, 222, 152, 0.82)', accentHeart: '#fff0c8'
+      }
+    ];
+
+    // 4 сочных палитры для Розы (с яркими контрастными градациями!)
+    const ROSE_THEMES = [
+      {
+        dot: 'linear-gradient(135deg, #ff3370, #8a0426)',
+        halo: [228, 34, 88],
+        glowSoft: 'rgba(255, 76, 130, 0.58)', glowDeep: 'rgba(210, 18, 72, 0.30)',
+        glowBright: 'rgba(255, 218, 200, 0.94)', accentLine: 'rgba(255, 148, 188, 0.80)', accentHeart: '#ffd3e3',
+        stops: [[0.00,[22,2,10]],[0.24,[96,6,30]],[0.48,[196,18,62]],[0.72,[252,58,112]],[0.88,[255,148,188]],[1.00,[255,238,246]]]
+      },
+      {
+        dot: 'linear-gradient(135deg, #ff96c2, #b82b68)',
+        halo: [242, 104, 164],
+        glowSoft: 'rgba(255, 136, 192, 0.60)', glowDeep: 'rgba(205, 52, 120, 0.30)',
+        glowBright: 'rgba(255, 238, 228, 0.95)', accentLine: 'rgba(255, 184, 216, 0.82)', accentHeart: '#ffe4f0',
+        stops: [[0.00,[28,5,18]],[0.24,[116,22,68]],[0.48,[218,64,132]],[0.72,[255,138,192]],[0.88,[255,204,228]],[1.00,[255,248,252]]]
+      },
+      {
+        dot: 'linear-gradient(135deg, #74b2ff, #1f2c94)',
+        halo: [92, 152, 255],
+        glowSoft: 'rgba(116, 170, 255, 0.58)', glowDeep: 'rgba(48, 86, 212, 0.30)',
+        glowBright: 'rgba(228, 244, 255, 0.95)', accentLine: 'rgba(156, 200, 255, 0.80)', accentHeart: '#e0eeff',
+        stops: [[0.00,[8,14,38]],[0.24,[28,52,148]],[0.48,[68,118,236]],[0.72,[136,184,255]],[0.88,[204,228,255]],[1.00,[246,252,255]]]
+      },
+      {
+        dot: 'linear-gradient(135deg, #ffb85c, #b52032)',
+        halo: [244, 122, 58],
+        glowSoft: 'rgba(255, 146, 78, 0.60)', glowDeep: 'rgba(198, 52, 28, 0.30)',
+        glowBright: 'rgba(255, 240, 192, 0.95)', accentLine: 'rgba(255, 196, 132, 0.80)', accentHeart: '#ffe8c2',
+        stops: [[0.00,[28,6,4]],[0.24,[124,24,20]],[0.48,[226,68,32]],[0.72,[255,142,60]],[0.88,[255,208,124]],[1.00,[255,248,220]]]
+      }
+    ];
+
+    function mix(a, b, t) { return a + (b - a) * t; }
+    function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+    function smoothstep(e0, e1, x) {
+      const t = clamp01((x - e0) / (e1 - e0));
+      return t * t * (3 - 2 * t);
+    }
+    function easeOutCubic(x) { const c = clamp01(x); return 1 - Math.pow(1 - c, 3); }
+    function easeOutQuart(x) { const c = clamp01(x); return 1 - Math.pow(1 - c, 4); }
+    function easeInOutCubic(x) {
+      const c = clamp01(x);
+      return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+    }
+
+    function buildRgbLut(stops) {
+      const arr = new Uint8Array(256 * 3);
+      for (let i = 0; i < 256; i++) {
+        const s = i / 255;
+        let c = stops[stops.length - 1][1];
+        for (let j = 0; j < stops.length - 1; j++) {
+          const s0 = stops[j][0], c0 = stops[j][1];
+          const s1 = stops[j + 1][0], c1 = stops[j + 1][1];
+          if (s <= s1) {
+            const t = (s - s0) / Math.max(1e-5, s1 - s0);
+            c = [mix(c0[0], c1[0], t) | 0, mix(c0[1], c1[1], t) | 0, mix(c0[2], c1[2], t) | 0];
+            break;
+          }
+        }
+        arr[i * 3] = c[0]; arr[i * 3 + 1] = c[1]; arr[i * 3 + 2] = c[2];
+      }
+      return arr;
+    }
+
+    // ЯРКИЕ, НАСЫЩЕННЫЕ ПАЛИТРЫ (проверены по яркости — никакой тусклости!)
+    const LUT_PEONY_PINK   = buildRgbLut([[0.00,[24,4,14]],[0.26,[108,18,60]],[0.50,[216,58,128]],[0.74,[255,138,192]],[0.89,[255,208,232]],[1.00,[255,248,252]]]);
+    const LUT_PEONY_CREAM  = buildRgbLut([[0.00,[34,16,12]],[0.26,[124,68,50]],[0.50,[216,154,116]],[0.74,[252,216,184]],[0.89,[255,242,226]],[1.00,[255,253,248]]]);
+    const LUT_PEONY_ORCHID = buildRgbLut([[0.00,[22,5,36]],[0.26,[104,22,140]],[0.50,[194,58,224]],[0.74,[238,128,255]],[0.89,[250,196,255]],[1.00,[255,244,255]]]);
+    const LUT_TULIP_CORAL  = buildRgbLut([[0.00,[48,8,22]],[0.24,[158,26,60]],[0.50,[242,74,114]],[0.74,[255,146,174]],[0.89,[255,216,226]],[1.00,[255,248,250]]]);
+    const LUT_KRAFT_WRAP   = buildRgbLut([[0.00,[48,32,20]],[0.30,[126,92,64]],[0.65,[206,166,128]],[0.88,[240,210,178]],[1.00,[255,240,222]]]);
+    const LUT_GOLD_HEART   = buildRgbLut([[0.00,[136,64,10]],[0.45,[238,166,38]],[0.82,[255,224,106]],[1.00,[255,252,224]]]);
+    const LUT_LEAF         = buildRgbLut([[0.00,[8,28,16]],[0.36,[24,78,44]],[0.72,[52,138,78]],[0.90,[92,184,114]],[1.00,[148,224,162]]]);
+    const LUT_STEM         = buildRgbLut([[0.00,[10,30,18]],[0.45,[28,84,48]],[0.82,[58,142,82]],[1.00,[110,192,126]]]);
+
+    let roseThemeIdx = 0;
+    let LUT_ROSE = buildRgbLut(ROSE_THEMES[0].stops);
+
+    // Telegram Mini App
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    try {
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        if (tg.setHeaderColor) tg.setHeaderColor('#030205');
+        if (tg.setBackgroundColor) tg.setBackgroundColor('#030205');
+      }
+    } catch (e) {}
+
+    function haptic(style) {
+      try {
+        if (tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred) {
+          tg.HapticFeedback.impactOccurred(style || 'light');
+        }
+      } catch (e) {}
+    }
+
+    const paletteDot = document.getElementById('paletteDot');
+    const themeBtn = document.getElementById('themeBtn');
+
+    function applyTitlePalette(cfg) {
+      const root = document.documentElement.style;
+      root.setProperty('--glow-soft', cfg.glowSoft);
+      root.setProperty('--glow-deep', cfg.glowDeep);
+      root.setProperty('--glow-bright', cfg.glowBright);
+      root.setProperty('--accent-line', cfg.accentLine);
+      root.setProperty('--accent-heart', cfg.accentHeart);
+    }
+
+    function applyRoseTheme(idx) {
+      roseThemeIdx = (idx + ROSE_THEMES.length) % ROSE_THEMES.length;
+      const th = ROSE_THEMES[roseThemeIdx];
+      LUT_ROSE = buildRgbLut(th.stops);
+      SCENES[0].halo = th.halo;
+      SCENES[0].glowSoft = th.glowSoft;
+      SCENES[0].glowDeep = th.glowDeep;
+      SCENES[0].glowBright = th.glowBright;
+      SCENES[0].accentLine = th.accentLine;
+      SCENES[0].accentHeart = th.accentHeart;
+      paletteDot.style.background = th.dot;
+      if (activeScene === 0) applyTitlePalette(th);
+    }
+
+    // === МУЗЫКА + АУДИО-АНАЛИЗАТОР + СИНХРОНИЗАЦИЯ ПОД «LOVESONG» (108 BPM) ===
+    const bgm = document.getElementById('bgm');
+    const soundBtn = document.getElementById('soundBtn');
+    const bottomHint = document.getElementById('bottomHint');
+    const accentHeart = document.getElementById('accentHeart');
+    bgm.src = CONFIG.musicFile;
+
+    const ICON_ON = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
+    const ICON_OFF = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+
+    let isPlaying = false, userMuted = false, wasPlayingBeforeHide = false, fadeTimer = null;
+    let audioCtx = null, analyser = null, freqData = null, audioPulse = 0;
+
+    function initAudioAnalyser() {
+      if (audioCtx) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        const src = audioCtx.createMediaElementSource(bgm);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.80;
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+      } catch (e) {
+        audioCtx = null; analyser = null;
+      }
+    }
+
+    function sampleMusicFeel(timeSec) {
+      const beatSec = 60 / CONFIG.musicBpm;
+      const musicT = (isPlaying && !isNaN(bgm.currentTime) && bgm.currentTime > 0) ? bgm.currentTime : timeSec;
+      const beatPhase = (musicT / beatSec) % 1;
+      const halfBarPhase = (musicT / (beatSec * 2)) % 1;
+      const fallbackBeat = Math.pow(Math.max(0, Math.cos(beatPhase * Math.PI * 2 - 0.35)), 4) * 0.45
+                         + Math.sin(halfBarPhase * Math.PI) * 0.30;
+
+      if (isPlaying && analyser && freqData) {
+        try {
+          analyser.getByteFrequencyData(freqData);
+          let bass = 0;
+          for (let i = 0; i < 8; i++) bass += freqData[i];
+          const bassN = clamp01((bass / (8 * 255) - 0.14) * 1.55);
+          if (bassN > 0.01) {
+            audioPulse = mix(audioPulse, bassN * 0.72 + fallbackBeat * 0.28, 0.22);
+            return audioPulse;
+          }
+        } catch (e) {}
+      }
+      audioPulse = mix(audioPulse, fallbackBeat, 0.12);
+      return audioPulse;
+    }
+
+    function updateSoundUI() {
+      soundBtn.innerHTML = isPlaying ? ICON_ON : ICON_OFF;
+      if (isPlaying || userMuted) bottomHint.classList.remove('visible');
+    }
+
+    function fadeInAudio() {
+      clearInterval(fadeTimer);
+      try { bgm.volume = 0.05; } catch (e) {}
+      let vol = 0.05;
+      fadeTimer = setInterval(() => {
+        vol = Math.min(CONFIG.musicVolume, vol + 0.05);
+        try { bgm.volume = vol; } catch (e) {}
+        if (vol >= CONFIG.musicVolume) clearInterval(fadeTimer);
+      }, 85);
+    }
+
+    async function startMusic() {
+      if (isPlaying) return;
+      try {
+        initAudioAnalyser();
+        if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+        await bgm.play();
+        isPlaying = true; userMuted = false;
+        fadeInAudio(); updateSoundUI();
+      } catch (e) {
+        isPlaying = false; updateSoundUI();
+        if (!userMuted) bottomHint.classList.add('visible');
+      }
+    }
+
+    function stopMusic() {
+      clearInterval(fadeTimer);
+      bgm.pause();
+      isPlaying = false;
+      updateSoundUI();
+    }
+
+    soundBtn.addEventListener('click', (e) => {
+      e.stopPropagation(); haptic('light');
+      if (isPlaying) { userMuted = true; stopMusic(); }
+      else { userMuted = false; startMusic(); }
+    });
+    themeBtn.addEventListener('click', (e) => {
+      e.stopPropagation(); haptic('light');
+      applyRoseTheme(roseThemeIdx + 1);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { wasPlayingBeforeHide = isPlaying; if (isPlaying) stopMusic(); }
+      else if (wasPlayingBeforeHide && !userMuted) startMusic();
+    });
+
+    updateSoundUI();
+    startMusic();
+
+    // === ЗАГОЛОВОК «я тебя люблю» (ВСЕГДА НАД КАЖДЫМИ ЦВЕТАМИ) ===
+    const titleWrap = document.getElementById('titleWrap');
+    const titleEl = document.getElementById('title');
+    function buildTitleLetters() {
+      titleEl.innerHTML = '';
+      const chars = Array.from(CONFIG.titleText);
+      const total = chars.length;
+      chars.forEach((ch, idx) => {
+        const span = document.createElement('span');
+        span.className = ch === ' ' ? 'letter space' : 'letter';
+        span.textContent = ch === ' ' ? '\u00A0' : ch;
+        span.style.setProperty('--i', idx);
+        span.style.setProperty('--ri', total - 1 - idx);
+        titleEl.appendChild(span);
+      });
+    }
+    buildTitleLetters();
+
+    let titlePhase = '';
+    function setTitlePhase(next) {
+      if (titlePhase === next) return;
+      titlePhase = next;
+      titleWrap.classList.remove('phase-enter', 'phase-idle');
+      void titleWrap.offsetWidth;
+      if (next) titleWrap.classList.add(`phase-${next}`);
+    }
+
+    // === НАВИГАЦИЯ МЕЖДУ 5 СЦЕНАМИ ===
+    const navPrev = document.getElementById('navPrev');
+    const navNext = document.getElementById('navNext');
+    const dotBtns = Array.from(document.querySelectorAll('.scene-dot'));
+
+    let activeScene = 0;
+    let targetScene = 0;
+    let sceneMode = 'entering';
+    let sceneAge = 0;
+    let dissolveAge = 0;
+    let dissolveDir = -1;
+    let prevDissolveP = -0.02;
+    let lockedAge = 0;
+
+    applyRoseTheme(0);
+
+    function updateNavUI(displayScene) {
+      navPrev.classList.toggle('hidden', displayScene === 0);
+      navNext.classList.toggle('hidden', displayScene === SCENES.length - 1);
+      themeBtn.classList.toggle('hidden', displayScene !== 0);
+      dotBtns.forEach((btn, i) => btn.classList.toggle('active', i === displayScene));
+    }
+
+    function requestSceneSwitch(nextScene) {
+      if (nextScene < 0 || nextScene >= SCENES.length) return;
+      if (nextScene === activeScene && sceneMode !== 'dissolving') return;
+      if (sceneMode === 'dissolving' && nextScene === targetScene) return;
+
+      if (!isPlaying && !userMuted) startMusic();
+      haptic('medium');
+
+      targetScene = nextScene;
+      dissolveDir = nextScene > activeScene ? -1 : 1;
+      updateNavUI(targetScene);
+      applyTitlePalette(SCENES[targetScene]);
+
+      if (sceneMode === 'dissolving') return;
+
+      lockedAge = sceneAge;
+      if (sceneAge < 0.40) {
+        beginEnterScene(targetScene);
+        return;
+      }
+
+      sceneMode = 'dissolving';
+      dissolveAge = 0;
+      prevDissolveP = -0.02;
+    }
+
+    const currentIdx = () => (sceneMode === 'dissolving' ? targetScene : activeScene);
+    navNext.addEventListener('click', (e) => { e.stopPropagation(); requestSceneSwitch(currentIdx() + 1); });
+    navPrev.addEventListener('click', (e) => { e.stopPropagation(); requestSceneSwitch(currentIdx() - 1); });
+    dotBtns.forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); requestSceneSwitch(Number(btn.dataset.scene)); });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') requestSceneSwitch(currentIdx() + 1);
+      else if (e.key === 'ArrowLeft') requestSceneSwitch(currentIdx() - 1);
+    });
+
+    // === 360° 3D-ВРАЩЕНИЕ С ИНЕРЦИЕЙ ===
+    let isDragging = false;
+    let lastPointerX = 0, lastPointerY = 0;
+    let autoYaw = 0;
+    let userYaw = 0;
+    let userPitch = SCENES[0].basePitch;
+    let yawVel = 0, pitchVel = 0;
+    let lastInteractTime = -999;
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.controls, .nav-arrow, .scene-dots')) return;
+      if (!isPlaying && !userMuted) startMusic();
+      isDragging = true;
+      document.body.classList.add('dragging');
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      yawVel = 0; pitchVel = 0;
+      lastInteractTime = performance.now() / 1000;
+    });
+
+    document.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+
+      const dYaw = dx * 0.0082;
+      const dPitch = dy * 0.0064;
+      userYaw += dYaw;
+      userPitch = Math.max(-0.48, Math.min(1.36, userPitch + dPitch));
+
+      yawVel = mix(yawVel, dYaw * 42, 0.45);
+      pitchVel = mix(pitchVel, dPitch * 36, 0.45);
+      lastInteractTime = performance.now() / 1000;
+    });
+
+    function endDrag() {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.classList.remove('dragging');
+      lastInteractTime = performance.now() / 1000;
+    }
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+
+    // === ГИБРИДНЫЙ 3D-РЕНДЕРЕР ВЫСОКОГО КАЧЕСТВА ===
+    // • Сцены 0 и 1 (Роза и 3 Пиона): Яркие Retina-буквы «ЯТЕБЯЛЮБЛЮ♡» поверх бархатной 3D-основы
+    // • Сцены 2, 3 и 4 (Тюльпаны, Лилии, Ромашки): Ультра-яркая фасетная алмазная мозаика
+    const bgCanvas = document.getElementById('bg');
+    const smokeCanvas = document.getElementById('smoke');
+    const glowCanvas = document.getElementById('glow');
+    const sceneCanvas = document.getElementById('scene');
+    const fxCanvas = document.getElementById('fx');
+
+    const mosaicCanvas = document.createElement('canvas');
+    const mosaicCtx = mosaicCanvas.getContext('2d');
+
+    const bgCtx = bgCanvas.getContext('2d');
+    const smokeCtx = smokeCanvas.getContext('2d');
+    const glowCtx = glowCanvas.getContext('2d');
+    const ctx = sceneCanvas.getContext('2d');
+    const fxCtx = fxCanvas.getContext('2d');
+
+    let W = 0, H = 0, DPR = 1;
+    let textCell = 5, mosaicCell = 2;
+    let curCell = 5, cols = 0, rows = 0, maxCols = 0, maxRows = 0;
+    let zbuf, rBuf, gBuf, bBuf, occBuf, partIdBuf, tagBuf, groupIdBuf;
+    let mosaicImgData = null, mosaicU32 = null, curGroupId = 0;
+
+    const L_LEN = Math.hypot(-0.34, 0.62, 0.71);
+    const LX = -0.34 / L_LEN, LY = 0.62 / L_LEN, LZ = 0.71 / L_LEN;
+    let _cosY = 1, _sinY = 0, _cosP = 1, _sinP = 0;
+    let _scale = 100, _cx = 0, _cy = 0, _camDist = 6.0;
+    let _ldiff = 0, _lrim = 0;
+
+    function tiltFromUp(phi, tiltAngle, spin = 0) {
+      const cs = Math.cos(spin), ss = Math.sin(spin);
+      const ct = Math.cos(tiltAngle), st = Math.sin(tiltAngle);
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const a00 = ct * cs,  a01 = st, a02 = ct * ss;
+      const a10 = -st * cs, a11 = ct, a12 = -st * ss;
+      const a20 = -ss,      a21 = 0,  a22 = cs;
+      return new Float32Array([
+        cp * a00 + sp * a20,  cp * a01 + sp * a21,  cp * a02 + sp * a22,
+        a10,                  a11,                  a12,
+        -sp * a00 + cp * a20, -sp * a01 + cp * a21, -sp * a02 + cp * a22
+      ]);
+    }
+
+    function computeLight(wnx, wny, wnz) {
+      let rnx = wnx * _cosY + wnz * _sinY;
+      let rnz = -wnx * _sinY + wnz * _cosY;
+      let pny = wny * _cosP - rnz * _sinP;
+      let pnz = wny * _sinP + rnz * _cosP;
+      if (pnz < 0) { rnx = -rnx; pny = -pny; pnz = -pnz; }
+      _ldiff = Math.max(0, rnx * LX + pny * LY + pnz * LZ);
+      const t = 1 - Math.abs(pnz);
+      _lrim = t * t;
+    }
+
+    function plotRgb(wx, wy, wz, r, g, b, pid, tag) {
+      const rx = wx * _cosY + wz * _sinY;
+      const rz = -wx * _sinY + wz * _cosY;
+      const py = wy * _cosP - rz * _sinP;
+      const pz = wy * _sinP + rz * _cosP;
+
+      const persp = _camDist / (_camDist - pz);
+      const gx = ((_cx + rx * _scale * persp) / curCell) | 0;
+      const gy = ((_cy - py * _scale * persp) / curCell) | 0;
+      if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) return;
+
+      const idx = gy * cols + gx;
+      if (pz <= zbuf[idx]) return;
+
+      zbuf[idx] = pz;
+      occBuf[idx] = 1;
+      partIdBuf[idx] = pid;
+      tagBuf[idx] = tag;
+      groupIdBuf[idx] = curGroupId;
+      rBuf[idx] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+      gBuf[idx] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+      bBuf[idx] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+    }
+
+    function plotLut(wx, wy, wz, lut, shade, pid, tag) {
+      const li = Math.min(255, Math.max(0, (shade * 255) | 0)) * 3;
+      plotRgb(wx, wy, wz, lut[li], lut[li + 1], lut[li + 2], pid, tag);
+    }
+
+    // === ГЕРМЕТИЧНЫЙ 3D-РАСТЕРИЗАТОР КВАДОВ/ТРЕУГОЛЬНИКОВ В СЕТКУ (0 ПРОСВЕТОВ НА ЛЮБОМ МАСШТАБЕ!) ===
+    const MAX_GVERTS = 4096;
+    const _gx = new Float32Array(MAX_GVERTS);
+    const _gy = new Float32Array(MAX_GVERTS);
+    const _gz = new Float32Array(MAX_GVERTS);
+    const _gr = new Float32Array(MAX_GVERTS);
+    const _gg = new Float32Array(MAX_GVERTS);
+    const _gb = new Float32Array(MAX_GVERTS);
+
+    function setGridVert(k, wx, wy, wz, r, g, b) {
+      const rx = wx * _cosY + wz * _sinY;
+      const rz = -wx * _sinY + wz * _cosY;
+      const py = wy * _cosP - rz * _sinP;
+      const pz = wy * _sinP + rz * _cosP;
+      const persp = _camDist / Math.max(0.5, _camDist - pz);
+      _gx[k] = (_cx + rx * _scale * persp) / curCell;
+      _gy[k] = (_cy - py * _scale * persp) / curCell;
+      _gz[k] = pz;
+      _gr[k] = r < 0 ? 0 : r > 255 ? 255 : r;
+      _gg[k] = g < 0 ? 0 : g > 255 ? 255 : g;
+      _gb[k] = b < 0 ? 0 : b > 255 ? 255 : b;
+    }
+
+    function setGridVertLut(k, wx, wy, wz, lut, shade) {
+      const li = Math.min(255, Math.max(0, (shade * 255) | 0)) * 3;
+      setGridVert(k, wx, wy, wz, lut[li], lut[li + 1], lut[li + 2]);
+    }
+
+    function plotCellDirect(gx, gy, pz, r, g, b, pid, tag) {
+      if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) return;
+      const idx = gy * cols + gx;
+      if (pz <= zbuf[idx]) return;
+      zbuf[idx] = pz;
+      occBuf[idx] = 1;
+      partIdBuf[idx] = pid;
+      tagBuf[idx] = tag;
+      groupIdBuf[idx] = curGroupId;
+      rBuf[idx] = r | 0;
+      gBuf[idx] = g | 0;
+      bBuf[idx] = b | 0;
+    }
+
+    function plotSpanEdge(x0, y0, z0, r0, g0, b0, x1, y1, z1, r1, g1, b1, pid, tag) {
+      const steps = Math.min(36, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))));
+      const inv = 1 / steps;
+      for (let i = 0; i <= steps; i++) {
+        const t = i * inv;
+        plotCellDirect((x0 + (x1 - x0) * t) | 0, (y0 + (y1 - y0) * t) | 0,
+                       z0 + (z1 - z0) * t, r0 + (r1 - r0) * t, g0 + (g1 - g0) * t, b0 + (b1 - b0) * t, pid, tag);
+      }
+    }
+
+    function fillTri(i0, i1, i2, pid, tag) {
+      const x0 = _gx[i0], y0 = _gy[i0], z0 = _gz[i0], r0 = _gr[i0], g0 = _gg[i0], b0 = _gb[i0];
+      const x1 = _gx[i1], y1 = _gy[i1], z1 = _gz[i1], r1 = _gr[i1], g1 = _gg[i1], b1 = _gb[i1];
+      const x2 = _gx[i2], y2 = _gy[i2], z2 = _gz[i2], r2 = _gr[i2], g2 = _gg[i2], b2 = _gb[i2];
+
+      let minX = Math.floor(Math.min(x0, x1, x2));
+      let maxX = Math.ceil(Math.max(x0, x1, x2));
+      let minY = Math.floor(Math.min(y0, y1, y2));
+      let maxY = Math.ceil(Math.max(y0, y1, y2));
+      if (maxX < 0 || minX >= cols || maxY < 0 || minY >= rows) return;
+      if (minX < 0) minX = 0;
+      if (maxX >= cols) maxX = cols - 1;
+      if (minY < 0) minY = 0;
+      if (maxY >= rows) maxY = rows - 1;
+      if (maxX - minX > 72 || maxY - minY > 72) return;
+
+      const denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+      if (Math.abs(denom) < 0.08) {
+        // Тонкое ребро (лепесток/лист ребром к камере) — прорисовываем без разрывов!
+        plotSpanEdge(x0, y0, z0, r0, g0, b0, x1, y1, z1, r1, g1, b1, pid, tag);
+        plotSpanEdge(x1, y1, z1, r1, g1, b1, x2, y2, z2, r2, g2, b2, pid, tag);
+        return;
+      }
+
+      const invD = 1.0 / denom;
+      const a0 = (y1 - y2) * invD, b0c = (x2 - x1) * invD;
+      const a1 = (y2 - y0) * invD, b1c = (x0 - x2) * invD;
+
+      for (let gy = minY; gy <= maxY; gy++) {
+        const py = gy + 0.5 - y2;
+        const rowOff = gy * cols;
+        const w0Base = b0c * py;
+        const w1Base = b1c * py;
+        for (let gx = minX; gx <= maxX; gx++) {
+          const px = gx + 0.5 - x2;
+          const w0 = a0 * px + w0Base;
+          if (w0 < -0.015) continue;
+          const w1 = a1 * px + w1Base;
+          if (w1 < -0.015) continue;
+          const w2 = 1.0 - w0 - w1;
+          if (w2 < -0.015) continue;
+
+          const pz = w0 * z0 + w1 * z1 + w2 * z2;
+          const idx = rowOff + gx;
+          if (pz <= zbuf[idx]) continue;
+
+          zbuf[idx] = pz;
+          occBuf[idx] = 1;
+          partIdBuf[idx] = pid;
+          tagBuf[idx] = tag;
+          groupIdBuf[idx] = curGroupId;
+          let rr = w0 * r0 + w1 * r1 + w2 * r2;
+          let gg = w0 * g0 + w1 * g1 + w2 * g2;
+          let bb = w0 * b0 + w1 * b1 + w2 * b2;
+          rBuf[idx] = rr < 0 ? 0 : rr > 255 ? 255 : rr | 0;
+          gBuf[idx] = gg < 0 ? 0 : gg > 255 ? 255 : gg | 0;
+          bBuf[idx] = bb < 0 ? 0 : bb > 255 ? 255 : bb | 0;
+        }
+      }
+    }
+
+    function flushGridQuads(uN, vN, pid, tag, wrapV) {
+      const vLim = wrapV ? vN : (vN - 1);
+      for (let iu = 0; iu < uN - 1; iu++) {
+        const r0 = iu * vN;
+        const r1 = r0 + vN;
+        for (let iv = 0; iv < vLim; iv++) {
+          const ivNext = (iv + 1) % vN;
+          const a = r0 + iv, b = r1 + iv, c = r1 + ivNext, d = r0 + ivNext;
+          fillTri(a, b, c, pid, tag);
+          fillTri(a, c, d, pid, tag);
+        }
+      }
+    }
+
+
+    function projectScreen(wx, wy, wz, yaw, pitch, scale, cx, cy, camDist) {
+      const cY = Math.cos(yaw), sY = Math.sin(yaw);
+      const cP = Math.cos(pitch), sP = Math.sin(pitch);
+      const rx = wx * cY + wz * sY;
+      const rz = -wx * sY + wz * cY;
+      const py = wy * cP - rz * sP;
+      const pz = wy * sP + rz * cP;
+      const persp = camDist / (camDist - pz);
+      return [cx + rx * scale * persp, cy - py * scale * persp];
+    }
+
+    // === ГЕОМЕТРИЯ 5 КРУГОВЫХ 360° ЦВЕТОЧНЫХ СЦЕН ===
+
+    // 0) РОЗА (7 слоёв, 48 лепестков + цветоложе + 5 чашелистиков + S-стебель + шипы + 2 тройные ветки листьев)
+    const ROSE_LAYERS = [
+      { count: 4, len: 0.31, baseR: 0.022, yOff:  0.17, halfArc: 1.06, cup: 0.115, twist: 0.055, phase: 0.00, tilt0: 0.04, tilt1: 0.17, curl: 0.28 },
+      { count: 5, len: 0.43, baseR: 0.050, yOff:  0.13, halfArc: 0.80, cup: 0.125, twist: 0.060, phase: 0.64, tilt0: 0.06, tilt1: 0.30, curl: 0.42 },
+      { count: 6, len: 0.56, baseR: 0.082, yOff:  0.08, halfArc: 0.65, cup: 0.135, twist: 0.062, phase: 1.28, tilt0: 0.08, tilt1: 0.45, curl: 0.56 },
+      { count: 7, len: 0.70, baseR: 0.118, yOff:  0.02, halfArc: 0.56, cup: 0.145, twist: 0.060, phase: 1.94, tilt0: 0.10, tilt1: 0.62, curl: 0.72 },
+      { count: 8, len: 0.84, baseR: 0.156, yOff: -0.05, halfArc: 0.50, cup: 0.150, twist: 0.058, phase: 2.60, tilt0: 0.12, tilt1: 0.80, curl: 0.88 },
+      { count: 9, len: 0.98, baseR: 0.194, yOff: -0.12, halfArc: 0.46, cup: 0.155, twist: 0.054, phase: 3.24, tilt0: 0.15, tilt1: 0.98, curl: 1.04 },
+      { count: 9, len: 1.11, baseR: 0.232, yOff: -0.20, halfArc: 0.44, cup: 0.155, twist: 0.050, phase: 3.90, tilt0: 0.18, tilt1: 1.16, curl: 1.18 }
+    ];
+    const ROSE_U = 38, ROSE_V = 26;
+    const rosePos = new Float32Array((ROSE_U + 1) * (ROSE_V + 1) * 3);
+    const roseNorm = new Float32Array((ROSE_U + 1) * (ROSE_V + 1) * 3);
+    const ROSE_LEAVES = [
+      { s: 0.35, phi: 0.28, scale: 1.02, droop: 0.25 },
+      { s: 0.64, phi: 3.38, scale: 0.92, droop: 0.29 }
+    ];
+
+    // 1) 3 РАЗНОЦВЕТНЫХ ПИОНА (2-Е ПО ПОРЯДКУ! С БУКВАМИ «ЯТЕБЯЛЮБЛЮ♡» В ЛЕПЕСТКАХ!)
+    const PEONY_LAYERS = [
+      { count: 5, len: 0.42, baseR: 0.14, yOff:  0.14, halfArc: 0.72, cup: 0.18, ruffleFreq: 2.5, ruffleAmp: 0.045, tilt0: 0.12, tilt1: 0.34, curl: -0.18, phase: 0.15 },
+      { count: 6, len: 0.56, baseR: 0.19, yOff:  0.09, halfArc: 0.62, cup: 0.19, ruffleFreq: 2.5, ruffleAmp: 0.050, tilt0: 0.18, tilt1: 0.56, curl: -0.05, phase: 0.70 },
+      { count: 6, len: 0.72, baseR: 0.24, yOff:  0.02, halfArc: 0.58, cup: 0.18, ruffleFreq: 2.0, ruffleAmp: 0.048, tilt0: 0.24, tilt1: 0.80, curl:  0.12, phase: 1.25 },
+      { count: 7, len: 0.88, baseR: 0.28, yOff: -0.06, halfArc: 0.52, cup: 0.16, ruffleFreq: 2.0, ruffleAmp: 0.042, tilt0: 0.30, tilt1: 1.04, curl:  0.26, phase: 1.82 },
+      { count: 7, len: 1.02, baseR: 0.31, yOff: -0.15, halfArc: 0.50, cup: 0.14, ruffleFreq: 1.5, ruffleAmp: 0.036, tilt0: 0.36, tilt1: 1.26, curl:  0.34, phase: 2.38 }
+    ];
+    const PEONY_U = 34, PEONY_V = 24;
+    const peonyPos = new Float32Array((PEONY_U + 1) * (PEONY_V + 1) * 3);
+    const peonyNorm = new Float32Array((PEONY_U + 1) * (PEONY_V + 1) * 3);
+    const PEONY_SPECS = [
+      { px:  0.00, py: 0.54, pz: -0.34, sc: 0.70, mat: tiltFromUp(Math.PI * 0.5, 0.16, 0.2),  lut: LUT_PEONY_PINK,   rgb: [255, 138, 192], delay: 0.00, endX:  0.00, endY: -1.48, endZ: -0.04, leaf: { s: 0.58, phi: 1.55, sc: 0.84, droop: 0.24 } },
+      { px: -0.58, py: 0.14, pz:  0.32, sc: 0.67, mat: tiltFromUp(Math.PI * 1.17, 0.24, 1.1), lut: LUT_PEONY_CREAM,  rgb: [255, 226, 196], delay: 0.22, endX:  0.08, endY: -1.50, endZ:  0.04, leaf: { s: 0.50, phi: 3.45, sc: 0.88, droop: 0.26 } },
+      { px:  0.58, py: 0.24, pz:  0.32, sc: 0.68, mat: tiltFromUp(Math.PI * 1.83, 0.24, 2.2), lut: LUT_PEONY_ORCHID, rgb: [236, 128, 255], delay: 0.42, endX: -0.08, endY: -1.49, endZ: -0.02, leaf: { s: 0.54, phi: 5.70, sc: 0.86, droop: 0.26 } }
+    ];
+
+    // 2) РОСКОШНЫЙ ПЫШНЫЙ 360° БУКЕТ ИЗ 19 НАСЫЩЕННЫХ ТЮЛЬПАНОВ + КРЕМОВАЯ ТИШЬЮ + КРАФТ-ОБЁРТКА + 360° БАНТ + 12 ЛИСТЬЕВ + ГИПСОФИЛА!
+    const TULIP_SPECS = [];
+    // 1 высокий центральный тюльпан-корона
+    TULIP_SPECS.push({ x: 0, y: 0.74, z: 0, mat: tiltFromUp(0, 0.05, 0.3), sc: 0.48, delay: 0.00, hue: 0.04, phase: 0.2 });
+    // 6 пышных тюльпанов среднего яруса
+    for (let i = 0; i < 6; i++) {
+      const phi = (i * 2 * Math.PI) / 6 + 0.25;
+      const r = 0.41;
+      TULIP_SPECS.push({
+        x: r * Math.cos(phi), y: 0.56 + (i % 2) * 0.06, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.24, i * 0.7), sc: 0.46, delay: 0.06 + i * 0.05,
+        hue: (i % 3 === 0 ? 0.12 : i % 3 === 1 ? -0.06 : 0.04), phase: 1.0 + i * 1.15
+      });
+    }
+    // 12 насыщенных тюльпанов нижнего каскадного яруса
+    for (let i = 0; i < 12; i++) {
+      const phi = (i * 2 * Math.PI) / 12 + 0.52;
+      const r = 0.74;
+      TULIP_SPECS.push({
+        x: r * Math.cos(phi), y: 0.29 + (i % 3) * 0.05, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.42, i * 0.85), sc: 0.43, delay: 0.22 + i * 0.04,
+        hue: (i % 4 === 0 ? 0.15 : i % 4 === 1 ? -0.08 : i % 4 === 2 ? 0.06 : -0.02), phase: 2.1 + i * 0.72
+      });
+    }
+    // 14 нежных веточек жемчужно-кремовой гипсофилы между тюльпанами
+    const TULIP_GYPSO = Array.from({ length: 14 }, (_, i) => {
+      const phi = (i * 2.39996) + 0.35;
+      const r = 0.56 + (i % 3) * 0.16;
+      const y = 0.62 - (i % 3) * 0.14;
+      return { x: r * Math.cos(phi), y, z: -r * Math.sin(phi), phase: i * 1.05 };
+    });
+
+    // 3) ПЫШНЫЙ 360° БУКЕТ ЛИЛИЙ STARGAZER: 6 РАСКРЫТЫХ ЛИЛИЙ + 4 ПОЛОСАТЫХ БУТОНА + 16 ВЕТОЧЕК ГИПСОФИЛЫ + 10 ГЕРМЕТИЧНЫХ ЛИСТЬЕВ!
+    const LILY_SPECS = [
+      // Королевская верхняя лилия
+      { x: 0.00, y: 0.92, z: 0.00, mat: tiltFromUp(0.35, 0.12, 0.2), sc: 0.66, bud: false, delay: 0.00, stemS: 0.02, phase: 0.4 }
+    ];
+    // Средний ярус: 2 пышные лилии (широко разведены, чтобы каждая звезда читалась чётко!)
+    for (let i = 0; i < 2; i++) {
+      const phi = i * Math.PI + 0.78;
+      const r = 0.52;
+      LILY_SPECS.push({
+        x: r * Math.cos(phi), y: 0.56 + i * 0.06, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.40, i * 0.9 + 0.4), sc: 0.62, bud: false, delay: 0.16 + i * 0.14, stemS: 0.16 + i * 0.04, phase: 1.4 + i * 2.1
+      });
+    }
+    // Нижний внешний ярус: 3 крупные лилии под 120°
+    for (let i = 0; i < 3; i++) {
+      const phi = (i * 2 * Math.PI) / 3 + 0.26;
+      const r = 0.80;
+      LILY_SPECS.push({
+        x: r * Math.cos(phi), y: 0.12 + (i % 2) * 0.07, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.58, i * 0.75 + 0.2), sc: 0.61, bud: false, delay: 0.34 + i * 0.14, stemS: 0.32 + i * 0.04, phase: 2.6 + i * 1.9
+      });
+    }
+    // 4 изящных полосатых бутона лилии, выглядывающих между раскрытыми цветами
+    const LILY_BUD_CFG = [
+      [2.18, 0.52, 0.78, 0.30, 0.48, 0.11],
+      [5.32, 0.54, 0.74, 0.32, 0.46, 0.13],
+      [1.42, 0.80, 0.34, 0.62, 0.44, 0.28],
+      [4.56, 0.80, 0.30, 0.64, 0.44, 0.30]
+    ];
+    for (let i = 0; i < LILY_BUD_CFG.length; i++) {
+      const [phi, r, y, tilt, sc, stemS] = LILY_BUD_CFG[i];
+      LILY_SPECS.push({
+        x: r * Math.cos(phi), y, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, tilt, i * 1.1), sc, bud: true, delay: 0.48 + i * 0.09, stemS, phase: 0.9 + i * 1.7
+      });
+    }
+    // 16 воздушных веточек светящейся гипсофилы вокруг лилий
+    const LILY_GYPSO = Array.from({ length: 16 }, (_, i) => {
+      const phi = (i * 2.39996) + 0.2;
+      const tier = i % 3;
+      const r = tier === 0 ? 0.58 : (tier === 1 ? 0.82 : 0.96);
+      const y = tier === 0 ? 0.82 : (tier === 1 ? 0.46 : 0.06);
+      return {
+        x: r * Math.cos(phi), y: y + (i % 2) * 0.08, z: -r * Math.sin(phi),
+        phi, phase: i * 0.85,
+        buds: [
+          [0.00,  0.00,  0.00],
+          [0.08,  0.07,  0.05],
+          [-0.07, 0.06, -0.05],
+          [0.05, -0.05, -0.07]
+        ]
+      };
+    });
+
+    // 4) ПЫШНЫЙ 360° БУКЕТ РОМАШЕК: 15 ДВУХЪЯРУСНЫХ РОМАШЕК + 5 БУТОНОВ + 10 ПАПОРОТНИКОВЫХ ЛИСТЬЕВ + ГИПСОФИЛА + ДВОЙНОЙ ЗОЛОТОЙ БАНТ + 3D ПЧЕЛА!
+    const DAISY_SPECS = [
+      { x: 0, y: 0.96, z: 0, mat: tiltFromUp(0, 0.06, 0.1), sc: 0.40, delay: 0.00, phase: 0.2 }
+    ];
+    for (let i = 0; i < 5; i++) {
+      const phi = (i * 2 * Math.PI) / 5 + 0.25;
+      const r = 0.48;
+      DAISY_SPECS.push({
+        x: r * Math.cos(phi), y: 0.68 + (i % 2) * 0.06, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.36, i * 0.7), sc: 0.38, delay: 0.10 + i * 0.08, phase: 1.0 + i * 1.3
+      });
+    }
+    for (let i = 0; i < 9; i++) {
+      const phi = (i * 2 * Math.PI) / 9 + 0.58;
+      const r = 0.84;
+      DAISY_SPECS.push({
+        x: r * Math.cos(phi), y: 0.28 + (i % 3) * 0.05, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.60, i * 0.5), sc: 0.36, delay: 0.28 + i * 0.06, phase: 2.1 + i * 0.95
+      });
+    }
+    // 5 очаровательных полураскрытых бутончиков ромашки между внешними цветками
+    const DAISY_BUDS = Array.from({ length: 5 }, (_, i) => {
+      const phi = (i * 2 * Math.PI) / 5 + 0.92;
+      const r = 0.74;
+      return {
+        x: r * Math.cos(phi), y: 0.58 + (i % 2) * 0.08, z: -r * Math.sin(phi),
+        mat: tiltFromUp(phi, 0.46, i * 0.8), sc: 0.26, delay: 0.22 + i * 0.08, phase: i * 1.4
+      };
+    });
+    // 14 нежных веточек кремово-золотой гипсофилы для объёма букета ромашек
+    const DAISY_GYPSO = Array.from({ length: 14 }, (_, i) => {
+      const phi = (i * 2.39996) + 0.5;
+      const r = 0.62 + (i % 3) * 0.17;
+      const y = 0.74 - (i % 3) * 0.28;
+      return { x: r * Math.cos(phi), y, z: -r * Math.sin(phi), phase: i * 1.1 };
+    });
+
+    // === ФОНОВЫЕ ЭЛЕМЕНТЫ ===
+    const deepStars = Array.from({ length: 44 }, () => ({
+      x: Math.random(), y: Math.random(),
+      r: 0.45 + Math.random() * 0.85,
+      baseAlpha: 0.04 + Math.random() * 0.14,
+      speed: 0.4 + Math.random() * 0.8,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    const ambientPetals = Array.from({ length: 24 }, () => ({
+      x: Math.random(), y: Math.random(),
+      size: 2.8 + Math.random() * 3.8,
+      vx: (Math.random() - 0.45) * 0.017,
+      vy: 0.013 + Math.random() * 0.020,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 1.3,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.36 + Math.random() * 0.42
+    }));
+
+    const lilyRibbons = Array.from({ length: 7 }, (_, i) => ({
+      baseY: 0.24 + i * 0.095,
+      ampY: 0.04 + (i % 3) * 0.022,
+      freq: 1.6 + (i % 4) * 0.45,
+      speed: 0.45 + i * 0.09,
+      phase: i * 1.15,
+      thick: 18 + (i % 3) * 14,
+      hue: i % 2 === 0 ? [242, 92, 186] : [186, 130, 255]
+    }));
+
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+      for (const [cv, c2d] of [[bgCanvas, bgCtx], [smokeCanvas, smokeCtx], [sceneCanvas, ctx], [fxCanvas, fxCtx]]) {
+        cv.width = W * DPR;
+        cv.height = H * DPR;
+        c2d.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+
+      const mW = Math.round(W * DPR);
+      const mH = Math.round(H * DPR);
+      mosaicCanvas.width = mW;
+      mosaicCanvas.height = mH;
+      mosaicImgData = mosaicCtx.createImageData(mW, mH);
+      mosaicU32 = new Uint32Array(mosaicImgData.data.buffer);
+
+      glowCanvas.width = Math.max(1, Math.floor(W / 2));
+      glowCanvas.height = Math.max(1, Math.floor(H / 2));
+
+      const minDim = Math.min(W, H);
+      // Высокое разрешение сетки: чёткие буквы (Роза, Пионы + Бабочка) и супер-детальная Retina-мозаика (Тюльпаны, Лилии, Ромашки + Пчела)
+      textCell   = Math.max(4.5, Math.min(6.5, Math.round((minDim / 84) * 2) / 2));
+      mosaicCell = Math.max(2, Math.min(3, Math.round(minDim / 175)));
+
+      maxCols = Math.ceil(W / mosaicCell) + 1;
+      maxRows = Math.ceil(H / mosaicCell) + 1;
+      const n = maxCols * maxRows;
+      zbuf = new Float32Array(n);
+      rBuf = new Uint8Array(n);
+      gBuf = new Uint8Array(n);
+      bBuf = new Uint8Array(n);
+      occBuf = new Uint8Array(n);
+      partIdBuf = new Uint16Array(n);
+      tagBuf = new Uint8Array(n);
+      groupIdBuf = new Uint16Array(n);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // === ФОН ===
+    function renderBackground(timeSec, pulse) {
+      const sc = SCENES[activeScene];
+      const cx = W * 0.5, cy = H * sc.cyFrac;
+      const maxDim = Math.max(W, H), minDim = Math.min(W, H);
+
+      const baseGrad = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, maxDim * 0.80);
+      baseGrad.addColorStop(0, sc.bgCore);
+      baseGrad.addColorStop(0.45, sc.bgMid);
+      baseGrad.addColorStop(1, sc.bgEdge);
+      bgCtx.fillStyle = baseGrad;
+      bgCtx.fillRect(0, 0, W, H);
+
+      const h = sc.halo;
+      const haloR = minDim * (0.35 + 0.08 * pulse);
+      const haloA = 0.09 + 0.09 * pulse;
+      bgCtx.save();
+      bgCtx.globalCompositeOperation = 'screen';
+      const hg = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, haloR);
+      hg.addColorStop(0, `rgba(${h[0]},${h[1]},${h[2]},${haloA.toFixed(3)})`);
+      hg.addColorStop(0.55, `rgba(${h[0]},${h[1]},${h[2]},${(haloA * 0.28).toFixed(3)})`);
+      hg.addColorStop(1, `rgba(${h[0]},${h[1]},${h[2]},0)`);
+      bgCtx.fillStyle = hg;
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, haloR, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.restore();
+
+      for (let i = 0; i < deepStars.length; i++) {
+        const st = deepStars[i];
+        const sx = st.x * W, sy = st.y * H;
+        const distC = Math.hypot((sx - cx) / minDim, (sy - cy) / minDim);
+        if (distC < 0.44) continue;
+        const ef = clamp01((distC - 0.44) / 0.24);
+        const a = st.baseAlpha * ef * (0.65 + 0.35 * Math.sin(timeSec * st.speed + st.phase));
+        bgCtx.fillStyle = `rgba(255, 242, 248, ${a.toFixed(3)})`;
+        bgCtx.beginPath();
+        bgCtx.arc(sx, sy, st.r, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+    }
+
+    // === ДЫМЧАТОЕ СИЯНИЕ ДЛЯ ЛИЛИЙ (СЦЕНА 3) ===
+    let smokeOpacity = 0;
+    function renderLilySmoke(timeSec, dt, pulse) {
+      const targetOp = (activeScene === 3 && sceneMode !== 'dissolving') ? clamp01((sceneAge - 0.35) / 1.7) : 0;
+      smokeOpacity = mix(smokeOpacity, targetOp, Math.min(1, dt * 2.8));
+      smokeCtx.clearRect(0, 0, W, H);
+      if (smokeOpacity < 0.01) return;
+
+      smokeCtx.save();
+      smokeCtx.globalAlpha = smokeOpacity * (0.72 + 0.25 * pulse);
+      smokeCtx.lineCap = 'round';
+      for (let i = 0; i < lilyRibbons.length; i++) {
+        const rb = lilyRibbons[i], col = rb.hue;
+        smokeCtx.beginPath();
+        for (let k = 0; k <= 28; k++) {
+          const u = k / 28, x = (u - 0.05) * W * 1.1;
+          const y = rb.baseY * H
+            + Math.sin(u * Math.PI * rb.freq + timeSec * rb.speed + rb.phase) * H * rb.ampY
+            + Math.cos(u * Math.PI * (rb.freq * 1.7) - timeSec * rb.speed * 0.7 + rb.phase) * H * (rb.ampY * 0.42);
+          if (k === 0) smokeCtx.moveTo(x, y);
+          else smokeCtx.lineTo(x, y);
+        }
+        smokeCtx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.085)`;
+        smokeCtx.lineWidth = rb.thick * 2.2;
+        smokeCtx.stroke();
+        smokeCtx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.14)`;
+        smokeCtx.lineWidth = rb.thick * 0.85;
+        smokeCtx.stroke();
+        smokeCtx.strokeStyle = `rgba(255, 228, 248, 0.16)`;
+        smokeCtx.lineWidth = 2.2;
+        smokeCtx.stroke();
+      }
+      smokeCtx.restore();
+    }
+
+    // === ОБЩИЙ ГЕРМЕТИЧНЫЙ 3D-ЛИСТ (0 ПРОСВЕТОВ!) ===
+    function drawLeafBlade(ox, oy, oz, lphi, L_lf, W_lf, pitchAngle, pid) {
+      const cp = Math.cos(lphi), sp = Math.sin(lphi);
+      const uN = 14, vN = 7;
+      const sinPitch = Math.sin(pitchAngle);
+      let k = 0;
+      for (let iu = 0; iu < uN; iu++) {
+        const u = iu / (uN - 1);
+        const rL = L_lf * u;
+        const yL = rL * sinPitch - 0.12 * L_lf * Math.pow(u, 2.1);
+        const wProf = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.72)), 0.85) * (1 - u * 0.25);
+        const halfW = W_lf * wProf;
+        for (let iv = 0; iv < vN; iv++) {
+          const v = (iv / (vN - 1)) * 2 - 1;
+          const foldY = Math.abs(v) * 0.056 * W_lf * wProf;
+          const wx = ox + rL * cp - (v * halfW) * sp;
+          const wy = oy + yL + foldY;
+          const wz = oz + rL * sp + (v * halfW) * cp;
+          const sideN = v < 0 ? -0.36 : 0.36;
+          const wnx = cp * 0.20 - sp * sideN, wny = 0.90, wnz = sp * 0.20 + cp * sideN;
+          const nlen = Math.hypot(wnx, wny, wnz) || 1;
+          computeLight(wnx / nlen, wny / nlen, wnz / nlen);
+          const vein = Math.abs(v) < 0.18 ? 0.16 : 0;
+          const edge = 0.15 * Math.pow(Math.abs(v), 3) * (1 - 0.3 * u);
+          setGridVertLut(k++, wx, wy, wz, LUT_LEAF, clamp01(0.20 + 0.68 * _ldiff + 0.20 * _lrim + vein + edge));
+        }
+      }
+      flushGridQuads(uN, vN, pid, 0, false);
+    }
+
+    // =========================================================================
+    // === СЦЕНА 0: АЛАЯ 3D-РОЗА (ЯРКИЕ БУКВЫ «ЯТЕБЯЛЮБЛЮ♡» + LOVESONG 108 BPM) ===
+    // =========================================================================
+    function buildRoseLayer(layer, layerT, lb) {
+      const tilt = mix(layer.tilt0, layer.tilt1, lb);
+      const curlAmt = layer.curl * lb;
+      const L = layer.len * (0.28 + 0.72 * Math.pow(lb, 0.52));
+      const ds = L / ROSE_U;
+      let rSpine = layer.baseR * (0.55 + 0.45 * lb), ySpine = layer.yOff;
+      for (let iu = 0; iu <= ROSE_U; iu++) {
+        const u = iu / ROSE_U;
+        const ang = tilt - 0.22 * (1 - u) * (1 - layerT * 0.45) + curlAmt * Math.pow(u, 2.2);
+        if (iu > 0) { rSpine += ds * Math.sin(ang); ySpine += ds * Math.cos(ang); }
+        const wProf = Math.pow(u, 0.42) * Math.pow(Math.max(0, 1 - u * u), 0.38) * 1.50;
+        const halfArc = layer.halfArc * wProf * (0.68 + 0.32 * lb);
+        const sinA = Math.sin(ang), cosA = Math.cos(ang);
+        const u2 = u * u, u3 = u2 * u;
+        for (let iv = 0; iv <= ROSE_V; iv++) {
+          const v = (iv / ROSE_V) * 2 - 1, v2 = v * v;
+          const phiLocal = v * halfArc;
+          const cupOut = layer.cup * L * (1 - v2) * wProf;
+          const spiralOverlap = layer.twist * L * v * u;
+          const centerLip = Math.exp(-v2 * 7.5) * 0.048 * L * u3 * lb;
+          const rimFlare = 0.052 * L * u2 * v2 * lb;
+          const ruffle = Math.sin(v * Math.PI * 1.5) * 0.018 * L * u2 * lb;
+          const rPt = Math.max(0.01, rSpine + cupOut * cosA + spiralOverlap + rimFlare + centerLip * 0.8);
+          const yPt = ySpine - cupOut * sinA * 0.35 + ruffle - 0.032 * L * u3 * (1 - v2) + centerLip * 0.35;
+          const off = (iu * (ROSE_V + 1) + iv) * 3;
+          rosePos[off] = rPt * Math.cos(phiLocal); rosePos[off + 1] = yPt; rosePos[off + 2] = rPt * Math.sin(phiLocal);
+        }
+      }
+      for (let iu = 0; iu < ROSE_U; iu++) {
+        for (let iv = 0; iv < ROSE_V; iv++) {
+          const o00 = (iu * (ROSE_V + 1) + iv) * 3;
+          const o10 = ((iu + 1) * (ROSE_V + 1) + iv) * 3;
+          const o01 = (iu * (ROSE_V + 1) + (iv + 1)) * 3;
+          const tux = rosePos[o10] - rosePos[o00], tuy = rosePos[o10 + 1] - rosePos[o00 + 1], tuz = rosePos[o10 + 2] - rosePos[o00 + 2];
+          const tvx = rosePos[o01] - rosePos[o00], tvy = rosePos[o01 + 1] - rosePos[o00 + 1], tvz = rosePos[o01 + 2] - rosePos[o00 + 2];
+          let nx = tuy * tvz - tuz * tvy, ny = tuz * tvx - tux * tvz, nz = tux * tvy - tuy * tvx;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          roseNorm[o00] = nx / nl; roseNorm[o00 + 1] = ny / nl; roseNorm[o00 + 2] = nz / nl;
+        }
+      }
+    }
+
+    function evalRoseStem(s, out) {
+      out[0] = 0.082 * Math.sin(s * 2.75);
+      out[1] = -0.36 - s * 1.42;
+      out[2] = 0.045 * Math.sin(s * 1.9 + 0.6) - 0.025 * s;
+    }
+    const _stTmp = [0, 0, 0];
+
+    function rasterizeRose(age, pulse) {
+      const appearT = easeOutCubic(clamp01((age - 0.85) / 1.37));
+      if (appearT <= 0.005) return;
+      const globalBloom = easeOutQuart(clamp01((age - CONFIG.roseBloomStart) / CONFIG.roseBloomDur));
+      const stemGrow = easeOutCubic(clamp01((age - 0.90) / 2.22));
+      const leafGrow = easeOutCubic(clamp01((age - 2.35) / 2.40));
+      const dropWave = Math.exp(-Math.pow((age - CONFIG.roseDropTime) / 0.85, 2)) * 0.16;
+      const musicGlow = pulse * 0.08 + dropWave;
+
+      let pid = 10;
+      for (let li = 0; li < ROSE_LAYERS.length; li++) {
+        const layer = ROSE_LAYERS[li];
+        const layerT = li / (ROSE_LAYERS.length - 1);
+        const lb = easeOutCubic(clamp01(globalBloom * 1.42 - layerT * 0.36));
+        if (lb <= 0.01) continue;
+        buildRoseLayer(layer, layerT, lb);
+        const layerBaseAO = 0.48 + 0.52 * layerT;
+        for (let pi = 0; pi < layer.count; pi++) {
+          pid++;
+          const phi = (2 * Math.PI * pi) / layer.count + layer.phase + (pi % 2) * 0.04;
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          for (let iu = 1; iu < ROSE_U; iu++) {
+            const u = iu / ROSE_U;
+            const ao = (0.06 + 0.94 * Math.pow(u, 1.50)) * mix(layerBaseAO, 1.0, u);
+            const topRim = Math.pow(clamp01((u - 0.72) / 0.28), 1.75);
+            for (let iv = 0; iv < ROSE_V; iv++) {
+              const v = (iv / ROSE_V) * 2 - 1;
+              const off = (iu * (ROSE_V + 1) + iv) * 3;
+              const lx = rosePos[off], ly = rosePos[off + 1], lz = rosePos[off + 2];
+              const wx = lx * cp - lz * sp, wz = lx * sp + lz * cp;
+              const lnx = roseNorm[off], lny = roseNorm[off + 1], lnz = roseNorm[off + 2];
+              computeLight(lnx * cp - lnz * sp, lny, lnx * sp + lnz * cp);
+              const sideRim = Math.pow(clamp01((Math.abs(v) - 0.78) / 0.22), 1.8) * u;
+              const vein = 0.035 * Math.cos(v * Math.PI * 5.0) * u;
+              const sh = clamp01((0.08 + 0.72 * _ldiff + 0.34 * _lrim + vein) * ao + (topRim * 0.52 + sideRim * 0.16) * (0.52 + 0.48 * _ldiff) + musicGlow * u);
+              plotLut(wx, ly, wz, LUT_ROSE, sh, pid, 1);
+            }
+          }
+        }
+      }
+
+      if (globalBloom > 0.18) {
+        pid++;
+        const maxR = 0.068 * globalBloom;
+        for (let i = 0; i < 34; i++) {
+          const frac = i / 34, r = Math.sqrt(frac) * maxR, ang = i * 2.399963;
+          plotLut(Math.cos(ang) * r, 0.19 + 0.024 * (1 - frac), Math.sin(ang) * r, LUT_GOLD_HEART, clamp01(0.54 + 0.42 * (1 - frac) + 0.12 * pulse), pid, 2);
+        }
+      }
+
+      if (stemGrow > 0.05) {
+        pid++;
+        for (let iu = 0; iu < 24; iu++) {
+          const u = iu / 23, y = -0.17 - u * 0.25 * stemGrow;
+          const r = (0.062 + 0.185 * Math.pow(Math.sin(Math.PI * (1 - u * 0.85)), 0.75) * (1 - 0.12 * u)) * (0.5 + 0.5 * stemGrow);
+          for (let iv = 0; iv < 30; iv++) {
+            const a = (2 * Math.PI * iv) / 30, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca * 0.85, -0.35, sa * 0.85);
+            plotLut(r * ca, y, r * sa, LUT_STEM, clamp01((0.18 + 0.72 * _ldiff + 0.26 * _lrim) * (0.76 + 0.24 * (1 - u))), pid, 0);
+          }
+        }
+        for (let si = 0; si < 5; si++) {
+          pid++;
+          const phi = (2 * Math.PI * si) / 5 + 0.45, cp = Math.cos(phi), sp = Math.sin(phi);
+          const sepLen = 0.52 * (0.35 + 0.65 * globalBloom);
+          for (let iu = 0; iu < 24; iu++) {
+            const u = iu / 23, rS = 0.19 + sepLen * Math.pow(u, 0.88);
+            const yS = -0.23 + 0.055 * Math.sin(u * Math.PI * 0.75) - 0.34 * Math.pow(u, 1.65);
+            const wS = 0.145 * Math.pow(1 - u, 0.82) * (0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, u * 1.35)));
+            for (let iv = 0; iv < 14; iv++) {
+              const v = (iv / 13) * 2 - 1, lz = v * wS, ly = yS - 0.028 * v * v * (1 - u * 0.5);
+              computeLight(cp * 0.55 - sp * v * 0.35, 0.70 - 0.65 * u, sp * 0.55 + cp * v * 0.35);
+              plotLut(rS * cp - lz * sp, ly, rS * sp + lz * cp, LUT_LEAF, clamp01(0.18 + 0.68 * _ldiff + 0.24 * _lrim + (Math.abs(v) < 0.15 ? 0.08 : 0)), pid, 0);
+            }
+          }
+        }
+        pid++;
+        const sMax = Math.max(12, Math.floor(92 * stemGrow));
+        for (let iu = 0; iu <= sMax; iu++) {
+          const s = iu / 92;
+          evalRoseStem(s, _stTmp);
+          const rad = 0.062 - 0.013 * s;
+          for (let iv = 0; iv < 20; iv++) {
+            const a = (2 * Math.PI * iv) / 20, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca, 0.08, sa);
+            plotLut(_stTmp[0] + rad * ca, _stTmp[1], _stTmp[2] + rad * sa, LUT_STEM, clamp01(0.18 + 0.72 * _ldiff + 0.22 * _lrim), pid, 0);
+          }
+        }
+        const thorns = [{ s: 0.22, phi: 1.75 }, { s: 0.50, phi: 4.80 }, { s: 0.78, phi: 1.15 }];
+        for (let ti = 0; ti < thorns.length; ti++) {
+          const th = thorns[ti];
+          if (stemGrow < th.s) continue;
+          pid++;
+          evalRoseStem(th.s, _stTmp);
+          const cp = Math.cos(th.phi), sp = Math.sin(th.phi);
+          computeLight(cp, -0.2, sp);
+          const sh = clamp01(0.22 + 0.65 * _ldiff);
+          for (let iu = 0; iu < 8; iu++) {
+            const u = iu / 7, rT = 0.055 + 0.075 * u, yT = _stTmp[1] - 0.032 * u * u, thick = 0.020 * (1 - u);
+            for (let iv = 0; iv < 6; iv++) {
+              const a = (2 * Math.PI * iv) / 6;
+              plotLut(_stTmp[0] + cp * rT - sp * Math.cos(a) * thick, yT + Math.sin(a) * thick, _stTmp[2] + sp * rT + cp * Math.cos(a) * thick, LUT_STEM, sh, pid, 0);
+            }
+          }
+        }
+      }
+
+      if (leafGrow > 0.02) {
+        for (let ni = 0; ni < ROSE_LEAVES.length; ni++) {
+          const nd = ROSE_LEAVES[ni];
+          if (stemGrow < nd.s) continue;
+          evalRoseStem(nd.s, _stTmp);
+          const cp0 = Math.cos(nd.phi), sp0 = Math.sin(nd.phi);
+          const sc = nd.scale * (0.28 + 0.72 * leafGrow);
+          pid++;
+          for (let iu = 0; iu < 14; iu++) {
+            const u = iu / 13;
+            const px = _stTmp[0] + cp0 * 0.26 * sc * u, py = _stTmp[1] - 0.05 * sc * u, pz = _stTmp[2] + sp0 * 0.26 * sc * u;
+            for (let iv = 0; iv < 6; iv++) {
+              const a = (2 * Math.PI * iv) / 6, ca = Math.cos(a), sa = Math.sin(a);
+              computeLight(ca, sa, 0.2);
+              plotLut(px + 0.022 * ca, py + 0.022 * sa, pz, LUT_STEM, clamp01(0.20 + 0.68 * _ldiff), pid, 0);
+            }
+          }
+          drawLeafBlade(_stTmp[0] + cp0 * 0.24 * sc, _stTmp[1] - 0.045 * sc, _stTmp[2] + sp0 * 0.24 * sc, nd.phi, 0.62 * sc, 0.22 * sc, -nd.droop, ++pid);
+          drawLeafBlade(_stTmp[0] + cp0 * 0.13 * sc, _stTmp[1] - 0.024 * sc, _stTmp[2] + sp0 * 0.13 * sc, nd.phi + 0.74, 0.40 * sc, 0.15 * sc, -nd.droop - 0.06, ++pid);
+          drawLeafBlade(_stTmp[0] + cp0 * 0.13 * sc, _stTmp[1] - 0.024 * sc, _stTmp[2] + sp0 * 0.13 * sc, nd.phi - 0.74, 0.40 * sc, 0.15 * sc, -nd.droop - 0.06, ++pid);
+        }
+      }
+    }
+
+    // =========================================================================
+    // === СЦЕНА 1: 3 РАЗНОЦВЕТНЫХ 3D-ПИОНА (2-Е ПО ПОРЯДКУ! ЯРКИЕ БУКВЫ «ЯТЕБЯЛЮБЛЮ♡») ===
+    // =========================================================================
+    function buildPeonyLayer(layer, li, lb) {
+      const tilt = mix(layer.tilt0, layer.tilt1, lb);
+      const curl = layer.curl * lb;
+      const L = layer.len * (0.28 + 0.72 * Math.pow(lb, 0.50));
+      const ds = L / PEONY_U;
+      let rSpine = layer.baseR * (0.55 + 0.45 * lb), ySpine = layer.yOff;
+      for (let iu = 0; iu <= PEONY_U; iu++) {
+        const u = iu / PEONY_U;
+        const ang = tilt + curl * Math.pow(u, 1.8);
+        if (iu > 0) { rSpine += ds * Math.sin(ang); ySpine += ds * Math.cos(ang); }
+        const wProf = Math.pow(u, 0.36) * Math.pow(Math.max(0, 1 - Math.pow(u, 2.8)), 0.28) * 1.50;
+        const halfArc = layer.halfArc * wProf * (0.70 + 0.30 * lb);
+        const sinA = Math.sin(ang), cosA = Math.cos(ang);
+        const uRuf = u * u * lb, uSca = Math.pow(u, 2.5) * lb;
+        for (let iv = 0; iv <= PEONY_V; iv++) {
+          const v = (iv / PEONY_V) * 2 - 1, v2 = v * v;
+          const phiLocal = v * halfArc;
+          const cupOut = layer.cup * L * (1 - v2) * wProf;
+          const ruffleWave = Math.sin(v * Math.PI * layer.ruffleFreq + li * 1.4) * layer.ruffleAmp * L * uRuf;
+          const scallop = Math.cos(v * Math.PI * 2.0) * 0.022 * L * uSca;
+          const rPt = Math.max(0.01, rSpine + cupOut * cosA + ruffleWave);
+          const yPt = ySpine - cupOut * sinA * 0.30 + scallop + ruffleWave * 0.40;
+          const off = (iu * (PEONY_V + 1) + iv) * 3;
+          peonyPos[off] = rPt * Math.cos(phiLocal); peonyPos[off + 1] = yPt; peonyPos[off + 2] = rPt * Math.sin(phiLocal);
+        }
+      }
+      for (let iu = 0; iu < PEONY_U; iu++) {
+        for (let iv = 0; iv < PEONY_V; iv++) {
+          const o00 = (iu * (PEONY_V + 1) + iv) * 3;
+          const o10 = ((iu + 1) * (PEONY_V + 1) + iv) * 3;
+          const o01 = (iu * (PEONY_V + 1) + (iv + 1)) * 3;
+          const tux = peonyPos[o10] - peonyPos[o00], tuy = peonyPos[o10 + 1] - peonyPos[o00 + 1], tuz = peonyPos[o10 + 2] - peonyPos[o00 + 2];
+          const tvx = peonyPos[o01] - peonyPos[o00], tvy = peonyPos[o01 + 1] - peonyPos[o00 + 1], tvz = peonyPos[o01 + 2] - peonyPos[o00 + 2];
+          let nx = tuy * tvz - tuz * tvy, ny = tuz * tvx - tux * tvz, nz = tux * tvy - tuy * tvx;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          peonyNorm[o00] = nx / nl; peonyNorm[o00 + 1] = ny / nl; peonyNorm[o00 + 2] = nz / nl;
+        }
+      }
+    }
+
+    function rasterizePeonies(age, pulse) {
+      const stemGrow = easeOutCubic(clamp01((age - 0.55) / 1.80));
+      const leafGrow = easeOutCubic(clamp01((age - 1.55) / 1.90));
+      let pid = 200;
+
+      for (let si = 0; si < PEONY_SPECS.length; si++) {
+        const sp = PEONY_SPECS[si];
+        const localAppear = easeOutCubic(clamp01((age - 0.50 - sp.delay * 0.65) / 1.20));
+        if (localAppear <= 0.01) continue;
+        const localBloom = easeOutQuart(clamp01((age - 0.75 - sp.delay) / 3.75));
+        const m = sp.mat;
+        const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+        const curSc = sp.sc * (0.24 + 0.76 * localAppear);
+
+        for (let li = 0; li < PEONY_LAYERS.length; li++) {
+          const layer = PEONY_LAYERS[li];
+          const layerT = li / (PEONY_LAYERS.length - 1);
+          const lb = easeOutCubic(clamp01(localBloom * 1.40 - layerT * 0.34));
+          if (lb <= 0.01) continue;
+          buildPeonyLayer(layer, li, lb);
+
+          for (let pi = 0; pi < layer.count; pi++) {
+            pid++;
+            const phi = (2 * Math.PI * pi) / layer.count + layer.phase + (pi % 2) * 0.09;
+            const cp = Math.cos(phi), sPh = Math.sin(phi);
+            for (let iu = 1; iu < PEONY_U; iu++) {
+              const u = iu / PEONY_U;
+              const baseSh = 0.06 + 0.94 * Math.pow(u, 1.70);
+              const topRim = Math.pow(clamp01((u - 0.70) / 0.30), 1.65);
+              for (let iv = 0; iv < PEONY_V; iv++) {
+                const v = (iv / PEONY_V) * 2 - 1;
+                const off = (iu * (PEONY_V + 1) + iv) * 3;
+                const px0 = peonyPos[off], py0 = peonyPos[off + 1], pz0 = peonyPos[off + 2];
+                const lx = px0 * cp - pz0 * sPh, lz = px0 * sPh + pz0 * cp;
+                const wx = (m0 * lx + m1 * py0 + m2 * lz) * curSc + sp.px;
+                const wy = (m3 * lx + m4 * py0 + m5 * lz) * curSc + sp.py;
+                const wz = (m6 * lx + m7 * py0 + m8 * lz) * curSc + sp.pz;
+
+                const nx0 = peonyNorm[off], ny0 = peonyNorm[off + 1], nz0 = peonyNorm[off + 2];
+                const lnx = nx0 * cp - nz0 * sPh, lnz = nx0 * sPh + nz0 * cp;
+                computeLight(m0 * lnx + m1 * ny0 + m2 * lnz, m3 * lnx + m4 * ny0 + m5 * lnz, m6 * lnx + m7 * ny0 + m8 * lnz);
+
+                const pleat = 0.06 * Math.cos(v * Math.PI * 3.0) * Math.pow(u, 1.2);
+                const sideRim = Math.pow(clamp01((Math.abs(v) - 0.78) / 0.22), 1.8) * u;
+                const shade = clamp01((0.08 + 0.66 * _ldiff + 0.30 * _lrim + pleat) * baseSh + (topRim * 0.56 + sideRim * 0.20) * (0.55 + 0.45 * _ldiff) + pulse * 0.06);
+                plotLut(wx, wy, wz, sp.lut, shade, pid, 1);
+              }
+            }
+          }
+        }
+
+        if (localBloom > 0.16) {
+          pid++;
+          const maxR = 0.18 * localBloom;
+          for (let i = 0; i < 68; i++) {
+            const frac = i / 68, r = Math.sqrt(frac) * maxR, ang = i * 2.399963;
+            const lx = Math.cos(ang) * r, ly = 0.24 + 0.14 * Math.sqrt(Math.max(0, 1 - frac)), lz = Math.sin(ang) * r;
+            plotLut((m0 * lx + m1 * ly + m2 * lz) * curSc + sp.px, (m3 * lx + m4 * ly + m5 * lz) * curSc + sp.py, (m6 * lx + m7 * ly + m8 * lz) * curSc + sp.pz,
+                    LUT_GOLD_HEART, clamp01(0.58 + 0.40 * (1 - frac) + 0.12 * pulse), pid, 2);
+          }
+        }
+
+        if (stemGrow > 0.05) {
+          pid++;
+          for (let iu = 0; iu < 16; iu++) {
+            const u = iu / 15, ly = -0.14 - u * 0.24 * stemGrow;
+            const r = (0.068 + 0.25 * Math.pow(Math.sin(Math.PI * (1 - u * 0.85)), 0.7) * (1 - 0.15 * u)) * (0.5 + 0.5 * stemGrow);
+            for (let iv = 0; iv < 22; iv++) {
+              const a = (2 * Math.PI * iv) / 22, ca = Math.cos(a), sa = Math.sin(a);
+              const lx = r * ca, lz = r * sa;
+              computeLight(m0 * ca * 0.85 - m1 * 0.35 + m2 * sa * 0.85, m3 * ca * 0.85 - m4 * 0.35 + m5 * sa * 0.85, m6 * ca * 0.85 - m7 * 0.35 + m8 * sa * 0.85);
+              plotLut((m0 * lx + m1 * ly + m2 * lz) * curSc + sp.px, (m3 * lx + m4 * ly + m5 * lz) * curSc + sp.py, (m6 * lx + m7 * ly + m8 * lz) * curSc + sp.pz,
+                      LUT_STEM, clamp01(0.18 + 0.70 * _ldiff + 0.24 * _lrim), pid, 0);
+            }
+          }
+          pid++;
+          const stStartX = m1 * -0.35 * curSc + sp.px, stStartY = m4 * -0.35 * curSc + sp.py, stStartZ = m7 * -0.35 * curSc + sp.pz;
+          const stMidX = 0.5 * (stStartX + sp.endX) + sp.px * 0.24, stMidY = 0.5 * (stStartY + sp.endY) - 0.14, stMidZ = 0.5 * (stStartZ + sp.endZ) + sp.pz * 0.22;
+          const sMax = Math.max(10, Math.floor(66 * stemGrow));
+          for (let iu = 0; iu <= sMax; iu++) {
+            const s = iu / 66, omt = 1 - s;
+            const sx = omt * omt * stStartX + 2 * omt * s * stMidX + s * s * sp.endX;
+            const sy = omt * omt * stStartY + 2 * omt * s * stMidY + s * s * sp.endY;
+            const sz = omt * omt * stStartZ + 2 * omt * s * stMidZ + s * s * sp.endZ;
+            const rad = 0.048 - 0.008 * s;
+            for (let iv = 0; iv < 14; iv++) {
+              const a = (2 * Math.PI * iv) / 14, ca = Math.cos(a), sa = Math.sin(a);
+              computeLight(ca, 0.08, sa);
+              plotLut(sx + rad * ca, sy, sz + rad * sa, LUT_STEM, clamp01(0.18 + 0.72 * _ldiff + 0.22 * _lrim), pid, 0);
+            }
+          }
+          if (leafGrow > 0.02 && stemGrow >= sp.leaf.s) {
+            const lf = sp.leaf, s = lf.s, omt = 1 - s;
+            const ox = omt * omt * stStartX + 2 * omt * s * stMidX + s * s * sp.endX;
+            const oy = omt * omt * stStartY + 2 * omt * s * stMidY + s * s * sp.endY;
+            const oz = omt * omt * stStartZ + 2 * omt * s * stMidZ + s * s * sp.endZ;
+            const lsc = lf.sc * (0.28 + 0.72 * leafGrow);
+            const cp0 = Math.cos(lf.phi), sp0 = Math.sin(lf.phi);
+            drawLeafBlade(ox + cp0 * 0.20 * lsc, oy - 0.036 * lsc, oz + sp0 * 0.20 * lsc, lf.phi, 0.56 * lsc, 0.16 * lsc, -lf.droop, ++pid);
+            drawLeafBlade(ox + cp0 * 0.11 * lsc, oy - 0.020 * lsc, oz + sp0 * 0.11 * lsc, lf.phi + 0.62, 0.40 * lsc, 0.12 * lsc, -lf.droop - 0.05, ++pid);
+            drawLeafBlade(ox + cp0 * 0.11 * lsc, oy - 0.020 * lsc, oz + sp0 * 0.11 * lsc, lf.phi - 0.62, 0.40 * lsc, 0.12 * lsc, -lf.droop - 0.05, ++pid);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // === СЦЕНА 2: РОСКОШНЫЙ 360° БУКЕТ 19 ТЮЛЬПАНОВ + ТИШЬЮ + КРАФТ-ОБЁРТКА + 360° БАНТ + 12 ЛИСТЬЕВ (0 ПРОСВЕТОВ!) ===
+    // =========================================================================
+    function rasterizeTulips(age, pulse) {
+      const wrapAppear = easeOutCubic(clamp01(age / 1.20));
+      const leafAppear = easeOutCubic(clamp01((age - 0.18) / 1.30));
+      const gypsoGrow  = easeOutCubic(clamp01((age - 0.85) / 1.40));
+      const tieY = -0.58;
+      let pid = 400;
+
+      // 1. ВНУТРЕННИЙ КРЕМОВО-ШЁЛКОВЫЙ ВОРОТНИК ТИШЬЮ (нежно выглядывает из-под крафт-бумаги!)
+      if (wrapAppear > 0.04) {
+        curGroupId = 195;
+        pid++;
+        const uN = 9, vN = 44;
+        let k = 0;
+        for (let iu = 0; iu < uN; iu++) {
+          const s = (iu / (uN - 1)) * wrapAppear;
+          for (let iv = 0; iv < vN; iv++) {
+            const a = (2 * Math.PI * iv) / vN, ca = Math.cos(a), sa = Math.sin(a);
+            const ruffleY = 0.44 + 0.08 * Math.sin(a * 8.0 + 0.4) + 0.04 * Math.cos(a * 16.0);
+            const y = mix(ruffleY, -0.35, s);
+            const tUp = clamp01((y + 0.58) / 1.05);
+            const r = 0.24 + 0.72 * Math.pow(tUp, 0.82) + 0.045 * Math.sin(a * 8.0) * tUp;
+            computeLight(ca * 0.90, -0.22, sa * 0.90);
+            const fold = Math.sin(a * 8.0) * 0.10;
+            const rim  = s < 0.22 ? (1 - s / 0.22) * 0.18 : 0;
+            const l = clamp01(0.42 + 0.50 * _ldiff + 0.22 * _lrim + fold + rim);
+            setGridVert(k++, r * ca, y, r * sa, 255 * l, 240 * l, 232 * l);
+          }
+        }
+        flushGridQuads(uN, vN, pid, 0, true);
+
+        // 2. ВНЕШНЯЯ СКУЛЬПТУРНАЯ 360° КРАФТ-ОБЁРТКА (100% ГЕРМЕТИЧНАЯ, НИ ОДНОГО ПРОСВЕТА!)
+        curGroupId = 198;
+        pid++;
+        const kuN = 22, kvN = 48;
+        k = 0;
+        for (let iu = 0; iu < kuN; iu++) {
+          const s = (iu / (kuN - 1)) * wrapAppear;
+          for (let iv = 0; iv < kvN; iv++) {
+            const a = (2 * Math.PI * iv) / kvN, ca = Math.cos(a), sa = Math.sin(a);
+            const topY = 0.30 + 0.075 * Math.sin(a * 6.0) + 0.03 * Math.cos(a * 12.0);
+            const y = mix(topY, -1.40, s);
+            let r;
+            if (y >= tieY) {
+              const tUp = (y - tieY) / Math.max(0.1, topY - tieY);
+              r = 0.235 + 0.72 * Math.pow(tUp, 0.86) + 0.044 * Math.sin(a * 6.0) * tUp;
+            } else {
+              const tDn = (tieY - y) / 0.82;
+              r = 0.235 + 0.38 * Math.pow(tDn, 0.86) + 0.034 * Math.sin(a * 6.0) * tDn;
+            }
+            computeLight(ca * 0.92, y >= tieY ? -0.22 : 0.22, sa * 0.92);
+            const weave = ((iu + iv) % 2 === 0 ? 1 : -1) * 0.045;
+            const fold = Math.sin(a * 6.0) * 0.14;
+            const rimBright = s < 0.09 ? (1 - s / 0.09) * 0.22 : 0;
+            const sh = clamp01(0.32 + 0.56 * _ldiff + 0.22 * _lrim + weave + fold + rimBright);
+            setGridVertLut(k++, r * ca, y, r * sa, LUT_KRAFT_WRAP, sh);
+          }
+        }
+        flushGridQuads(kuN, kvN, pid, 0, true);
+
+        // 3. РОСКОШНЫЙ 360° АТЛАСНЫЙ БАНТ (ОБХВАТ + УЗЕЛ + ПЕТЛИ СПЕРЕДИ И СЗАДИ + ЛЕНТЫ!)
+        curGroupId = 200;
+        const bSc = easeOutCubic(clamp01((age - 0.35) / 1.1));
+        if (bSc > 0.05) {
+          // Обхват на талии
+          pid++;
+          const buN = 6, bvN = 32;
+          k = 0;
+          for (let iu = 0; iu < buN; iu++) {
+            const y = tieY + (iu / (buN - 1) - 0.5) * 0.19 * bSc;
+            for (let iv = 0; iv < bvN; iv++) {
+              const a = (2 * Math.PI * iv) / bvN, ca = Math.cos(a), sa = Math.sin(a);
+              computeLight(ca, 0.1, sa);
+              const l = clamp01(0.42 + 0.56 * _ldiff + 0.26 * _lrim);
+              setGridVert(k++, 0.262 * ca, y, 0.262 * sa, 255 * l, 224 * l, 210 * l);
+            }
+          }
+          flushGridQuads(buN, bvN, pid, 0, true);
+
+          // Центральный узел + симметричные петли спереди и сзади (чтобы при повороте 360° не было торчащего «крючка»!)
+          for (let face = -1; face <= 1; face += 2) {
+            pid++;
+            let nk = 0;
+            const nu = 7, nv = 7;
+            for (let iu = 0; iu < nu; iu++) {
+              const u = (iu / (nu - 1)) * 2 - 1;
+              for (let iv = 0; iv < nv; iv++) {
+                const v = (iv / (nv - 1)) * 2 - 1;
+                const d = Math.sqrt(Math.max(0.05, 1 - 0.5 * (u*u + v*v)));
+                const lx = u * 0.11 * bSc, ly = tieY + v * 0.10 * bSc, lz = face * (0.255 + 0.065 * d) * bSc;
+                computeLight(u * 0.4, v * 0.4, face * d);
+                const l = clamp01(0.44 + 0.54 * _ldiff + 0.24 * _lrim);
+                setGridVert(nk++, lx, ly, lz, 255 * l, 228 * l, 214 * l);
+              }
+            }
+            flushGridQuads(nu, nv, pid, 0, false);
+
+            for (let side = -1; side <= 1; side += 2) {
+              pid++;
+              const luN = 18, lvN = 6;
+              let lk = 0;
+              for (let iu = 0; iu < luN; iu++) {
+                const t = (iu / (luN - 1)) * Math.PI * 2, sHalf = Math.sin(t * 0.5);
+                const lx = side * (0.11 + 0.42 * Math.pow(sHalf, 0.85)) * bSc;
+                const ly = tieY + (0.03 + 0.19 * Math.sin(t) * sHalf) * bSc;
+                const lz = face * (0.265 + 0.10 * Math.cos(t) * bSc);
+                for (let iv = 0; iv < lvN; iv++) {
+                  const v = (iv / (lvN - 1)) * 2 - 1;
+                  computeLight(side * 0.25, v * 0.35, face * 0.90);
+                  const sheen = 0.22 * (Math.cos(t * 2.0 - totalTime * 1.2) * 0.5 + 0.5);
+                  const l = clamp01(0.40 + 0.54 * _ldiff + sheen + 0.22 * _lrim);
+                  setGridVert(lk++, lx, ly + v * 0.088 * (0.45 + 0.55 * sHalf) * bSc, lz + face * (1 - v*v) * 0.025, 255 * l, 224 * l, 208 * l);
+                }
+              }
+              flushGridQuads(luN, lvN, pid, 0, false);
+            }
+          }
+
+          // Спадающие атласные ленты спереди
+          for (let side = -1; side <= 1; side += 2) {
+            pid++;
+            const tuN = 16, tvN = 6;
+            let tk = 0;
+            for (let iu = 0; iu < tuN; iu++) {
+              const u = (iu / (tuN - 1)) * bSc;
+              const sway = Math.sin(totalTime * 1.4 - u * 3.5 + side) * 0.035 * u * u;
+              const cxT = side * (0.09 + 0.32 * Math.pow(u, 0.85) + 0.04 * Math.sin(u * 4.2)) + sway;
+              const cyT = tieY - 0.05 - 0.72 * u;
+              const czT = 0.275 + 0.05 * Math.sin(u * 4.0);
+              const hw = 0.078 * (0.85 + 0.25 * u);
+              for (let iv = 0; iv < tvN; iv++) {
+                const v = (iv / (tvN - 1)) * 2 - 1;
+                computeLight(side * 0.2, 0.2 * Math.cos(u * 4.0), 0.92);
+                const l = clamp01(0.40 + 0.56 * _ldiff + 0.22 * _lrim);
+                setGridVert(tk++, cxT + v * hw, cyT, czT + (1 - v*v) * 0.02, 254 * l, 220 * l, 204 * l);
+              }
+            }
+            flushGridQuads(tuN, tvN, pid, 0, false);
+          }
+        }
+      }
+
+      // 4. 12 ИЗУМРУДНЫХ МЕЧЕВИДНЫХ ЛИСТЬЕВ ТЮЛЬПАНА В 360° (ГЕРМЕТИЧНЫЕ КВАДЫ — 0 ПРОСВЕТОВ!)
+      if (leafAppear > 0.02) {
+        curGroupId = 100;
+        for (let li = 0; li < 12; li++) {
+          pid++;
+          const phi = (li * 2 * Math.PI) / 12 + 0.26;
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          const L = (1.10 + (li % 3) * 0.11) * leafAppear;
+          const sway = Math.sin(totalTime * 1.2 + li * 0.8) * 0.035;
+          const luN = 14, lvN = 6;
+          let lk = 0;
+          for (let iu = 0; iu < luN; iu++) {
+            const u = iu / (luN - 1);
+            const ang = 0.36 + (0.44 + sway) * u;
+            const rL = 0.28 + L * u * Math.sin(ang);
+            const yL = -0.22 + L * u * Math.cos(ang);
+            const hw = 0.145 * Math.sin(Math.PI * Math.pow(u, 0.70));
+            for (let iv = 0; iv < lvN; iv++) {
+              const v = (iv / (lvN - 1)) * 2 - 1;
+              const wx = rL * cp - (v * hw) * sp;
+              const wz = rL * sp + (v * hw) * cp;
+              const wy = yL + v * v * 0.028;
+              computeLight(cp * 0.42 - sp * v * 0.32, 0.78, sp * 0.42 + cp * v * 0.32);
+              const vein = Math.abs(v) < 0.2 ? 0.14 : 0;
+              setGridVertLut(lk++, wx, wy, wz, LUT_LEAF, clamp01(0.24 + 0.66 * _ldiff + 0.22 * _lrim + vein));
+            }
+          }
+          flushGridQuads(luN, lvN, pid, 0, false);
+        }
+      }
+
+      // 5. 14 НЕЖНЫХ ВЕТОЧЕК ЖЕМЧУЖНОЙ ГИПСОФИЛЫ МЕЖДУ ТЮЛЬПАНАМИ
+      if (gypsoGrow > 0.05) {
+        curGroupId = 105;
+        for (let gi = 0; gi < TULIP_GYPSO.length; gi++) {
+          const gp = TULIP_GYPSO[gi];
+          const gx = (gp.x + Math.sin(totalTime * 1.4 + gp.phase) * 0.022) * gypsoGrow;
+          const gy = mix(-0.1, gp.y + Math.cos(totalTime * 1.2 + gp.phase) * 0.018, gypsoGrow);
+          const gz = gp.z * gypsoGrow;
+          pid++;
+          const tw = 0.88 + 0.12 * Math.sin(totalTime * 3.0 + gi);
+          for (const [ox, oy, oz] of [[0,0,0], [0.05,0.05,0.04], [-0.05,0.04,-0.04], [0.04,-0.04,-0.05]]) {
+            const bx = gx + ox, by = gy + oy, bz = gz + oz;
+            plotRgb(bx, by, bz, 255 * tw, 248 * tw, 244 * tw, pid, 2);
+            plotRgb(bx + 0.018, by, bz, 255 * tw, 232 * tw, 236 * tw, pid, 2);
+            plotRgb(bx, by + 0.018, bz, 255 * tw, 238 * tw, 240 * tw, pid, 2);
+          }
+        }
+      }
+
+      // 6. 19 ПЫШНЫХ, СОЧНЫХ, НАСЫЩЕННЫХ ТЮЛЬПАНОВ (ГЕРМЕТИЧНЫЕ КВАДЫ — 0 ПРОСВЕТОВ!)
+      for (let ti = 0; ti < TULIP_SPECS.length; ti++) {
+        const tp = TULIP_SPECS[ti];
+        const tAge = age - 0.45 - tp.delay * 0.65;
+        if (tAge <= 0) continue;
+        const grow = easeOutCubic(clamp01(tAge / 1.15));
+        const open = easeOutQuart(clamp01((tAge - 0.15) / 2.15));
+        const m = tp.mat;
+        const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+        const sc = tp.sc * (0.30 + 0.70 * grow);
+
+        // Живое покачивание каждого тюльпана
+        const swX = Math.sin(totalTime * 1.18 + tp.phase) * 0.016;
+        const swY = Math.cos(totalTime * 1.02 + tp.phase) * 0.012;
+        const fx = tp.x + swX, fy = tp.y + swY, fz = tp.z;
+
+        // Герметичный стебель тюльпана
+        curGroupId = 100;
+        pid++;
+        const stU = 6, stV = 6;
+        let sk = 0;
+        for (let iu = 0; iu < stU; iu++) {
+          const u = iu / (stU - 1);
+          const sx = mix(fx, tp.x * 0.28, u), sy = mix(fy, -0.35, u), sz = mix(fz, tp.z * 0.28, u);
+          for (let iv = 0; iv < stV; iv++) {
+            const a = (2 * Math.PI * iv) / stV, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca, 0.1, sa);
+            setGridVertLut(sk++, sx + 0.032 * ca, sy, sz + 0.032 * sa, LUT_STEM, clamp01(0.28 + 0.66 * _ldiff));
+          }
+        }
+        flushGridQuads(stU, stV, pid, 0, true);
+
+        // Уникальный groupId -> чёткая бархатная граница между соседними тюльпанами!
+        curGroupId = 20 + ti;
+        for (let pi = 0; pi < 6; pi++) {
+          pid++;
+          const outer = pi >= 3;
+          const phi = (2 * Math.PI * pi) / 6 + (outer ? 0.52 : 0.0);
+          const hSc = (outer ? 1.07 : 0.98) * sc;
+          const uN = 13, vN = 8;
+          let k = 0;
+
+          for (let iu = 0; iu < uN; iu++) {
+            const u = 0.04 + (iu / (uN - 1)) * 0.96;
+            const flare = (outer ? 0.16 : 0.06) * open * u * u;
+            const rCup = (0.07 + 0.42 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.72)), 0.78) + flare) * sc;
+            const yCup = (u * 1.22) * hSc;
+            const wArc = 0.70 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.62);
+
+            for (let iv = 0; iv < vN; iv++) {
+              const v = (iv / (vN - 1)) * 2 - 1;
+              const aLoc = phi + v * wArc;
+              const ca = Math.cos(aLoc), sa = Math.sin(aLoc);
+              const rPt = rCup + (1 - v * v) * 0.060 * sc;
+              const lx = rPt * ca, ly = yCup, lz = rPt * sa;
+
+              const wx = m0 * lx + m1 * ly + m2 * lz + fx;
+              const wy = m3 * lx + m4 * ly + m5 * lz + fy;
+              const wz = m6 * lx + m7 * ly + m8 * lz + fz;
+
+              const nyL = (u - 0.45) * -0.55;
+              computeLight(m0 * ca + m1 * nyL + m2 * sa, m3 * ca + m4 * nyL + m5 * sa, m6 * ca + m7 * nyL + m8 * sa);
+
+              const baseDark = smoothstep(0.0, 0.34, u);
+              const topFlame = Math.pow(clamp01((u - 0.56) / 0.44), 1.40) * 0.48 + Math.pow(Math.abs(v), 2.1) * 0.18 * u;
+              const vein = 0.055 * Math.cos(v * Math.PI * 4.0) * (0.4 + 0.6 * u);
+              const sh = clamp01((0.26 + 0.56 * _ldiff + 0.28 * _lrim + vein) * (0.40 + 0.60 * baseDark) + topFlame + pulse * 0.07);
+
+              const li = Math.min(255, Math.max(0, (sh * 255) | 0)) * 3;
+              const r = LUT_TULIP_CORAL[li];
+              const g = Math.min(255, Math.max(0, (LUT_TULIP_CORAL[li + 1] + tp.hue * 58) | 0));
+              const b = Math.min(255, Math.max(0, (LUT_TULIP_CORAL[li + 2] + tp.hue * 36) | 0));
+              setGridVert(k++, wx, wy, wz, r, g, b);
+            }
+          }
+          flushGridQuads(uN, vN, pid, 1, false);
+
+          // Сияющая капелька росы на внешнем лепестке
+          if (outer && pi === 3 && ti % 2 === 0) {
+            const ca = Math.cos(phi + 0.12), sa = Math.sin(phi + 0.12);
+            const rD = 0.48 * sc, yD = 0.72 * hSc;
+            plotRgb(m0 * rD * ca + m1 * yD + m2 * rD * sa + fx, m3 * rD * ca + m4 * yD + m5 * rD * sa + fy, m6 * rD * ca + m7 * yD + m8 * rD * sa + fz, 255, 252, 255, pid, 2);
+          }
+        }
+
+        // Тёплые золотые тычинки внутри каждого раскрытого бокала
+        if (open > 0.22) {
+          pid++;
+          for (let si = 0; si < 6; si++) {
+            const ang = (2 * Math.PI * si) / 6, ca = Math.cos(ang), sa = Math.sin(ang);
+            for (let k = 0; k < 7; k++) {
+              const u = k / 6;
+              const lx = 0.10 * sc * ca * (0.5 + 0.5 * u), ly = (0.38 + 0.46 * u) * sc, lz = 0.10 * sc * sa * (0.5 + 0.5 * u);
+              plotRgb(m0 * lx + m1 * ly + m2 * lz + fx, m3 * lx + m4 * ly + m5 * lz + fy, m6 * lx + m7 * ly + m8 * lz + fz,
+                      u > 0.65 ? 255 : 216, u > 0.65 ? 216 : 196, u > 0.65 ? 92 : 104, pid, 2);
+            }
+          }
+        }
+      }
+      curGroupId = 0;
+    }
+
+    // =========================================================================
+    // === СЦЕНА 3: ПЫШНЫЙ 360° БУКЕТ ЛИЛИЙ STARGAZER (6 ЛИЛИЙ + 4 БУТОНА + 10 ГЕРМЕТИЧНЫХ ЛИСТЬЕВ + ГИПСОФИЛА — 0 ПРОСВЕТОВ!) ===
+    // =========================================================================
+    function rasterizeLilies(age, pulse) {
+      const stemGrow = easeOutCubic(clamp01(age / 1.40));
+      const leafGrow = easeOutCubic(clamp01((age - 0.35) / 1.65));
+      const gypsoGrow = easeOutCubic(clamp01((age - 0.85) / 1.65));
+      let pid = 600;
+
+      // 1. Два плавно переплетённых герметичных стебля + 10 сочных глянцевых листьев без единого просвета!
+      if (stemGrow > 0.02) {
+        curGroupId = 90;
+        for (let stIdx = 0; stIdx < 2; stIdx++) {
+          pid++;
+          const uN = 28, vN = 10;
+          const ph = stIdx * Math.PI;
+          let k = 0;
+          for (let iu = 0; iu < uN; iu++) {
+            const s = (iu / (uN - 1)) * stemGrow;
+            const sy = 0.82 - s * 2.30;
+            const twist = s * 3.1 + ph;
+            const sx = 0.055 * Math.sin(twist) + (stIdx === 0 ? 0.022 : -0.022);
+            const sz = 0.048 * Math.cos(twist);
+            const rad = (stIdx === 0 ? 0.046 : 0.038) - 0.008 * s;
+            for (let iv = 0; iv < vN; iv++) {
+              const a = (2 * Math.PI * iv) / vN, ca = Math.cos(a), sa = Math.sin(a);
+              computeLight(ca, 0.1, sa);
+              const l = 0.30 + 0.70 * _ldiff + 0.24 * _lrim;
+              setGridVert(k++, sx + rad * ca, sy, sz + rad * sa, 64 * l, 168 * l, 100 * l);
+            }
+          }
+          flushGridQuads(uN, vN, pid, 0, true);
+        }
+
+        // 10 герметичных каскадных листьев лилии по золотому углу (0 точечных просветов!)
+        if (leafGrow > 0.02) {
+          for (let li = 0; li < 10; li++) {
+            const s = 0.33 + li * 0.058;
+            if (stemGrow < s * 0.85) continue;
+            pid++;
+            const phi = li * 2.39996 + 0.25;
+            const sway = Math.sin(totalTime * 1.15 + li * 0.9) * 0.04;
+            const oy = 0.82 - s * 2.30, ox = 0.04 * Math.sin(s * 3.1), oz = 0.04 * Math.cos(s * 3.1);
+            const cp = Math.cos(phi), sp = Math.sin(phi);
+            const L = (1.02 - (li % 3) * 0.08) * leafGrow;
+            const droop = 0.30 + (li % 4) * 0.06 + sway;
+            const uN = 16, vN = 7;
+            let k = 0;
+            for (let iu = 0; iu < uN; iu++) {
+              const u = iu / (uN - 1), rL = L * u;
+              const yL = oy + 0.28 * L * u - (0.36 + droop) * L * u * u;
+              const hw = 0.148 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.68)), 0.76);
+              for (let iv = 0; iv < vN; iv++) {
+                const v = (iv / (vN - 1)) * 2 - 1;
+                const wx = ox + rL * cp - (v * hw) * sp;
+                const wz = oz + rL * sp + (v * hw) * cp;
+                const wy = yL + Math.abs(v) * 0.030 - (v * v) * 0.015;
+                computeLight(cp * 0.25 - sp * v * 0.38, 0.86, sp * 0.25 + cp * v * 0.38);
+                const vein = Math.abs(v) < 0.18 ? 0.22 : 0;
+                const rim = Math.abs(v) > 0.80 ? 0.14 : 0;
+                const l = clamp01(0.26 + 0.70 * _ldiff + 0.26 * _lrim + vein + rim);
+                setGridVert(k++, wx, wy, wz, 54 * l, 172 * l, 106 * l);
+              }
+            }
+            flushGridQuads(uN, vN, pid, 0, false);
+          }
+        }
+      }
+
+      // 2. 16 воздушных веточек светящейся гипсофилы вокруг лилий
+      if (gypsoGrow > 0.05) {
+        curGroupId = 92;
+        for (let gi = 0; gi < LILY_GYPSO.length; gi++) {
+          const gp = LILY_GYPSO[gi];
+          const swX = Math.sin(totalTime * 1.4 + gp.phase) * 0.028;
+          const swY = Math.cos(totalTime * 1.2 + gp.phase) * 0.022;
+          const tx = (gp.x + swX) * gypsoGrow;
+          const ty = mix(-0.35, gp.y + swY, gypsoGrow);
+          const tz = gp.z * gypsoGrow;
+
+          pid++;
+          setGridVert(0, 0, -0.35, 0, 56, 138, 86);
+          setGridVert(1, tx, ty, tz, 76, 162, 108);
+          plotSpanEdge(_gx[0], _gy[0], _gz[0], _gr[0], _gg[0], _gb[0], _gx[1], _gy[1], _gz[1], _gr[1], _gg[1], _gb[1], pid, 0);
+
+          for (let bi = 0; bi < gp.buds.length; bi++) {
+            const off = gp.buds[bi];
+            const bx = tx + off[0] * gypsoGrow, by = ty + off[1] * gypsoGrow, bz = tz + off[2] * gypsoGrow;
+            const tw = 0.85 + 0.15 * Math.sin(totalTime * 3.2 + gi + bi);
+            plotRgb(bx, by, bz, 255 * tw, 240 * tw, 252 * tw, pid, 2);
+            plotRgb(bx + 0.024, by, bz, 246 * tw, 206 * tw, 240 * tw, pid, 2);
+            plotRgb(bx - 0.024, by, bz, 246 * tw, 206 * tw, 240 * tw, pid, 2);
+            plotRgb(bx, by + 0.024, bz, 255 * tw, 224 * tw, 248 * tw, pid, 2);
+            plotRgb(bx, by - 0.024, bz, 242 * tw, 198 * tw, 236 * tw, pid, 2);
+          }
+        }
+      }
+
+      // 3. 6 раскрытых звёздных лилий Stargazer + 4 полосатых бутона (ГЕРМЕТИЧНЫЕ КВАДЫ — 0 ПРОСВЕТОВ!)
+      for (let li = 0; li < LILY_SPECS.length; li++) {
+        const spc = LILY_SPECS[li];
+        const lAge = age - 0.35 - spc.delay;
+        if (lAge <= 0) continue;
+        const grow = easeOutCubic(clamp01(lAge / 1.25));
+        const openFull = easeOutQuart(clamp01((lAge - 0.10) / 2.45));
+        const open = spc.bud ? (0.13 + 0.04 * openFull) : (openFull * (0.97 + 0.03 * Math.sin(totalTime * 1.3 + spc.phase)));
+        const m = spc.mat;
+        const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+        const sc = spc.sc * (0.30 + 0.70 * grow);
+
+        const swX = Math.sin(totalTime * 1.15 + spc.phase) * 0.022;
+        const swY = Math.cos(totalTime * 0.95 + spc.phase) * 0.016;
+        const swZ = Math.cos(totalTime * 1.05 + spc.phase * 1.3) * 0.018;
+        const fx = spc.x + swX, fy = spc.y + swY, fz = spc.z + swZ;
+
+        // Герметичная изогнутая цветоножка
+        curGroupId = 90;
+        pid++;
+        const stY = 0.82 - spc.stemS * 2.30, stX = 0.04 * Math.sin(spc.stemS * 3.1), stZ = 0.04 * Math.cos(spc.stemS * 3.1);
+        const pU = 8, pV = 6;
+        let pk = 0;
+        for (let iu = 0; iu < pU; iu++) {
+          const u = iu / (pU - 1);
+          const bx = mix(stX, fx, u), by = mix(stY, fy - 0.05, u) - Math.sin(u * Math.PI) * 0.06, bz = mix(stZ, fz, u);
+          for (let iv = 0; iv < pV; iv++) {
+            const a = (2 * Math.PI * iv) / pV, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca, 0.2, sa);
+            const l = 0.30 + 0.70 * _ldiff;
+            setGridVert(pk++, bx + 0.026 * ca, by, bz + 0.026 * sa, 72 * l, 170 * l, 108 * l);
+          }
+        }
+        flushGridQuads(pU, pV, pid, 0, true);
+
+        // Уникальный groupId для каждой лилии
+        curGroupId = 20 + li;
+        const uN = spc.bud ? 12 : 18;
+        const vN = spc.bud ? 7 : 10;
+
+        for (let pi = 0; pi < 6; pi++) {
+          pid++;
+          const outer = pi % 2 === 1;
+          const phi = (2 * Math.PI * pi) / 6 + 0.26;
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          const L_p = (outer ? 1.04 : 0.96) * sc;
+          const W_p = (outer ? 0.30 : 0.36) * sc;
+          let k = 0;
+
+          for (let iu = 0; iu < uN; iu++) {
+            const u = 0.03 + (iu / (uN - 1)) * 0.97;
+            const ang = (0.12 + 0.22 * open) + (0.26 + 1.08 * open) * Math.pow(u, 0.85) + (0.52 * open) * Math.pow(u, 2.25);
+            const r_p = 0.036 * sc + L_p * Math.pow(u, 0.92) * Math.sin(Math.min(2.18, ang));
+            const y_p = L_p * 0.68 * Math.cos(ang * 0.72) * (1 - 0.21 * u) - 0.22 * L_p * Math.pow(u, 2.55) * open;
+            const wProf = Math.pow(u, 0.50) * Math.pow(Math.max(0, 1 - u), 0.54) * 2.30;
+            const halfW = W_p * wProf * (0.52 + 0.48 * open);
+
+            for (let iv = 0; iv < vN; iv++) {
+              const v = (iv / (vN - 1)) * 2 - 1, v2 = v * v;
+              const midGroove = -0.028 * sc * Math.exp(-v2 * 14.0) * u;
+              const ruffle = 0.026 * sc * Math.sin(u * 15.0 + pi * 1.4) * v2 * open;
+              const ly0 = y_p + midGroove + ruffle - 0.032 * sc * v2;
+              const lx0 = r_p * cp - (v * halfW) * sp;
+              const lz0 = r_p * sp + (v * halfW) * cp;
+
+              const wx = m0 * lx0 + m1 * ly0 + m2 * lz0 + fx;
+              const wy = m3 * lx0 + m4 * ly0 + m5 * lz0 + fy;
+              const wz = m6 * lx0 + m7 * ly0 + m8 * lz0 + fz;
+
+              const lnx = cp * (0.36 - 0.3 * u) - sp * v * 0.34;
+              const lny = 0.88 - 0.4 * u;
+              const lnz = sp * (0.36 - 0.3 * u) + cp * v * 0.34;
+              computeLight(m0 * lnx + m1 * lny + m2 * lnz, m3 * lnx + m4 * lny + m5 * lnz, m6 * lnx + m7 * lny + m8 * lnz);
+
+              const throat = Math.exp(-u * 5.6);
+              const edgeWhite = Math.pow(clamp01((Math.abs(v) - 0.54) / 0.46), 1.35) * (0.45 + 0.55 * u) + Math.pow(clamp01((u - 0.78) / 0.22), 1.45) * 0.78;
+              const midrib = Math.exp(-v2 * 24.0) * (1 - u * 0.25) * 0.64;
+              const vein = 0.07 * Math.cos(v * Math.PI * 5.0) * u;
+              const speck = (!spc.bud && u > 0.16 && u < 0.58 && Math.abs(v) < 0.54 && Math.sin(u * 48 + pi * 5) * Math.sin(v * 32 + pi * 7) > 0.58) ? 0.58 : 0;
+
+              const light = clamp01(0.34 + 0.62 * _ldiff + 0.44 * _lrim + vein + pulse * 0.10);
+              let cr = mix(244, 255, clamp01(edgeWhite + midrib)) * light;
+              let cg = mix(52, 244, clamp01(edgeWhite + midrib * 0.85)) * light;
+              let cb = mix(164, 252, clamp01(edgeWhite + midrib * 0.92)) * light;
+
+              if (throat > 0.10) {
+                cr = mix(cr, 206 * light, throat * 0.72);
+                cg = mix(cg, 252 * light, throat * 0.82);
+                cb = mix(cb, 198 * light, throat * 0.62);
+              }
+              if (speck > 0) {
+                cr *= (1 - speck * 0.42);
+                cg *= (1 - speck * 0.82);
+                cb *= (1 - speck * 0.50);
+              }
+              setGridVert(k++, wx, wy, wz, cr, cg, cb);
+            }
+          }
+          flushGridQuads(uN, vN, pid, 1, false);
+        }
+
+        // Пестик + 6 изогнутых тычинок с объёмными янтарными пыльниками
+        if (!spc.bud && open > 0.25) {
+          pid++;
+          for (let k = 0; k < 24; k++) {
+            const u = k / 23;
+            const sy = 0.78 * u * sc, sr = 0.04 * Math.sin(u * Math.PI) * sc;
+            const wx = m0 * sr + m1 * sy + fx, wy = m3 * sr + m4 * sy + fy, wz = m6 * sr + m7 * sy + fz;
+            if (u > 0.86) {
+              plotRgb(wx, wy, wz, 224, 252, 186, pid, 2);
+              plotRgb(wx + 0.02, wy + 0.01, wz, 242, 255, 212, pid, 2);
+              plotRgb(wx - 0.02, wy + 0.01, wz, 242, 255, 212, pid, 2);
+            } else {
+              plotRgb(wx, wy, wz, 194, 238, 152, pid, 2);
+            }
+          }
+          for (let si = 0; si < 6; si++) {
+            pid++;
+            const ang = (2 * Math.PI * si) / 6 + 0.52, ca = Math.cos(ang), sa = Math.sin(ang);
+            for (let k = 0; k < 24; k++) {
+              const u = k / 23;
+              const sr = (0.03 + 0.31 * Math.pow(u, 1.32) * open) * sc;
+              const sy = (0.70 * u - 0.11 * u * u) * sc;
+              const lx = sr * ca, lz = sr * sa;
+              const wx = m0 * lx + m1 * sy + m2 * lz + fx;
+              const wy = m3 * lx + m4 * sy + m5 * lz + fy;
+              const wz = m6 * lx + m7 * sy + m8 * lz + fz;
+              if (u > 0.82) {
+                plotRgb(wx, wy, wz, 255, 186, 52, pid, 2);
+                plotRgb(wx + 0.020, wy + 0.012, wz, 255, 228, 112, pid, 2);
+                plotRgb(wx - 0.016, wy - 0.010, wz, 215, 112, 28, pid, 2);
+              } else {
+                plotRgb(wx, wy, wz, 224, 242, 198, pid, 2);
+              }
+            }
+          }
+        }
+      }
+      curGroupId = 0;
+    }
+
+    // =========================================================================
+    // === СЦЕНА 4: ПЫШНЫЙ 360° БУКЕТ РОМАШЕК (15 ДВУХЪЯРУСНЫХ + 5 БУТОНОВ + ПАПОРОТНИК + ГИПСОФИЛА + ДВОЙНОЙ БАНТ + 3D ПЧЕЛА — 0 ПРОСВЕТОВ!) ===
+    // =========================================================================
+    function rasterizeDaisies(age, pulse) {
+      const stemGrow = easeOutCubic(clamp01((age + 0.18) / 0.55));
+      const bowAppear = easeOutCubic(clamp01((age - 1.15) / 1.35));
+      const fernGrow = easeOutCubic(clamp01((age - 0.25) / 1.25));
+      const gypsoGrow = easeOutCubic(clamp01((age - 1.10) / 1.45));
+      const tieY = -0.52;
+
+      let dusk = 0;
+      if (age > 5.2) {
+        const phase = (age - 5.2) % 10.5;
+        if (phase > 2.0 && phase < 7.4) {
+          dusk = Math.sin(((phase - 2.0) / 5.4) * Math.PI);
+          dusk = dusk * dusk * 0.86;
+        }
+      }
+
+      let pid = 800;
+
+      // 1. 15 пышных ДВУХЪЯРУСНЫХ ромашек (герметичные стебли, чашечки и лепестки!)
+      for (let di = 0; di < DAISY_SPECS.length; di++) {
+        const ds = DAISY_SPECS[di];
+        const m = ds.mat;
+        const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+        const sc = ds.sc;
+
+        const swX = Math.sin(totalTime * 1.25 + ds.phase) * 0.018;
+        const swY = Math.cos(totalTime * 1.05 + ds.phase) * 0.014;
+        const dx = ds.x + swX, dy = ds.y + swY, dz = ds.z;
+
+        // Герметичный зелёный стебель
+        curGroupId = 100;
+        pid++;
+        const stU = 14, stV = 6;
+        let sk = 0;
+        for (let iu = 0; iu < stU; iu++) {
+          const s = (iu / (stU - 1)) * stemGrow;
+          let sx, sy, sz;
+          if (s < 0.58) {
+            const u = s / 0.58;
+            sx = mix(dx, ds.x * 0.14, u);
+            sy = mix(dy - 0.05, tieY, u);
+            sz = mix(dz, ds.z * 0.14, u);
+          } else {
+            const u = (s - 0.58) / 0.42;
+            sx = mix(ds.x * 0.14, -ds.x * 0.28, u);
+            sy = mix(tieY, -1.48, u);
+            sz = mix(ds.z * 0.14, -ds.z * 0.28, u);
+          }
+          const tint = (di % 2 === 0) ? 1.0 : 0.88;
+          for (let iv = 0; iv < stV; iv++) {
+            const a = (2 * Math.PI * iv) / stV, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca, 0.1, sa);
+            const l = 0.28 + 0.72 * _ldiff;
+            setGridVert(sk++, sx + 0.028 * ca, sy, sz + 0.028 * sa, 44 * l * tint, 130 * l * tint, 42 * l * tint);
+          }
+        }
+        flushGridQuads(stU, stV, pid, 0, true);
+
+        curGroupId = di + 1;
+        const arrivalT = 0.82 + ds.delay * 1.15;
+        const bloom = easeOutQuart(clamp01((age - arrivalT) / 1.80));
+        const budSc = sc * (0.72 + 0.28 * easeOutCubic(clamp01(age / 0.65)));
+
+        // Медовая сердцевина (герметичный купол + солнечная зернистость поверх!)
+        pid++;
+        const dU = 6, dV = 14;
+        let dk = 0;
+        for (let iu = 0; iu < dU; iu++) {
+          const frac = iu / (dU - 1);
+          const rr = frac * 0.35 * budSc;
+          const dome = 0.16 * Math.sqrt(Math.max(0, 1 - frac * frac)) * budSc;
+          const rimRing = frac > 0.78 ? 0.72 : 1.0;
+          const t = 1 - frac * 0.58;
+          for (let iv = 0; iv < dV; iv++) {
+            const a = (2 * Math.PI * iv) / dV, ca = Math.cos(a), sa = Math.sin(a);
+            const lx = ca * rr, lz = sa * rr;
+            computeLight(m0 * ca * 0.4 + m1 * 0.9 + m2 * sa * 0.4, m3 * ca * 0.4 + m4 * 0.9 + m5 * sa * 0.4, m6 * ca * 0.4 + m7 * 0.9 + m8 * sa * 0.4);
+            const grain = 0.88 + 0.12 * Math.sin(iu * 3.1 + iv * 2.3);
+            const l = (0.38 + 0.62 * _ldiff + pulse * 0.07) * grain * rimRing;
+            setGridVert(dk++, m0 * lx + m1 * dome + m2 * lz + dx, m3 * lx + m4 * dome + m5 * lz + dy, m6 * lx + m7 * dome + m8 * lz + dz,
+                        (198 + 57 * t) * l, (112 + 114 * t) * l, (16 + 44 * t) * l);
+          }
+        }
+        flushGridQuads(dU, dV, pid, 2, true);
+
+        // Герметичная зелёная чашечка под бутоном
+        pid++;
+        const cU = 5, cV = 12;
+        let ck = 0;
+        for (let iu = 0; iu < cU; iu++) {
+          const u = iu / (cU - 1);
+          const rC = (0.14 + 0.23 * (1 - u)) * budSc;
+          const yC = (-0.02 - 0.15 * u) * budSc;
+          for (let iv = 0; iv < cV; iv++) {
+            const a = (2 * Math.PI * iv) / cV, ca = Math.cos(a), sa = Math.sin(a);
+            const lx = rC * ca, lz = rC * sa;
+            computeLight(m0 * ca - m1 * 0.4 + m2 * sa, m3 * ca - m4 * 0.4 + m5 * sa, m6 * ca - m7 * 0.4 + m8 * sa);
+            const l = 0.28 + 0.72 * _ldiff;
+            setGridVert(ck++, m0 * lx + m1 * yC + m2 * lz + dx, m3 * lx + m4 * yC + m5 * lz + dy, m6 * lx + m7 * yC + m8 * lz + dz,
+                        46 * l, 126 * l, 42 * l);
+          }
+        }
+        flushGridQuads(cU, cV, pid, 0, true);
+
+        // Герметичные двухрядные белоснежные лепестки: 16 внешних + 8 приподнятых внутренних!
+        if (bloom > 0.02) {
+          const openEff = bloom * (1 - 0.34 * dusk);
+
+          for (let pi = 0; pi < 16; pi++) {
+            pid++;
+            const phi = (2 * Math.PI * pi) / 16 + (ds.x * 2.1 + (pi % 2) * 0.04);
+            const cp = Math.cos(phi), sp = Math.sin(phi);
+            const droop = 0.17 + 0.08 * ((pi % 3) - 1);
+            const uN = 9, vN = 4;
+            let k = 0;
+            for (let iu = 0; iu < uN; iu++) {
+              const u = 0.04 + (iu / (uN - 1)) * 0.96;
+              const ang = (0.24 + 1.28 * openEff) + droop * Math.pow(u, 1.6) * openEff - 0.42 * dusk * u * u;
+              const rP = (0.28 + 0.80 * u * (0.26 + 0.74 * bloom)) * sc;
+              const yP = (0.04 + 0.80 * u * Math.cos(ang) * (0.5 + 0.5 * bloom) - 0.16 * Math.pow(u, 2.2) * openEff) * sc;
+              const wP = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.78)), 0.72) * 0.148 * sc;
+              for (let iv = 0; iv < vN; iv++) {
+                const v = (iv / (vN - 1)) * 2 - 1;
+                const lz = v * wP, ly = yP - 0.024 * v * v * sc;
+                const locX = rP * cp - lz * sp, locZ = rP * sp + lz * cp;
+                const nxL = cp * 0.25 - sp * v * 0.3, nyL = 0.92, nzL = sp * 0.25 + cp * v * 0.3;
+                computeLight(m0 * nxL + m1 * nyL + m2 * nzL, m3 * nxL + m4 * nyL + m5 * nzL, m6 * nxL + m7 * nyL + m8 * nzL);
+                const ao = 0.50 + 0.50 * Math.pow(u, 0.72);
+                const l = clamp01((0.36 + 0.64 * _ldiff + 0.22 * _lrim + pulse * 0.05) * ao);
+                const baseWarm = (1 - u) * 0.16;
+                setGridVert(k++, m0 * locX + m1 * ly + m2 * locZ + dx, m3 * locX + m4 * ly + m5 * locZ + dy, m6 * locX + m7 * ly + m8 * locZ + dz,
+                            mix(252, 255, dusk) * l, mix(250 - baseWarm * 14, 186, dusk) * l, mix(244 - baseWarm * 48, 62, dusk) * l);
+              }
+            }
+            flushGridQuads(uN, vN, pid, 1, false);
+          }
+
+          for (let pi = 0; pi < 8; pi++) {
+            pid++;
+            const phi = (2 * Math.PI * pi) / 8 + (ds.x * 2.1 + 0.196);
+            const cp = Math.cos(phi), sp = Math.sin(phi);
+            const uN = 7, vN = 4;
+            let k = 0;
+            for (let iu = 0; iu < uN; iu++) {
+              const u = 0.06 + (iu / (uN - 1)) * 0.94;
+              const ang = (0.20 + 1.06 * openEff) - 0.36 * dusk * u * u;
+              const rP = (0.26 + 0.56 * u * (0.26 + 0.74 * bloom)) * sc;
+              const yP = (0.07 + 0.56 * u * Math.cos(ang) * (0.5 + 0.5 * bloom) - 0.08 * u * u * openEff) * sc;
+              const wP = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.78)), 0.72) * 0.125 * sc;
+              for (let iv = 0; iv < vN; iv++) {
+                const v = (iv / (vN - 1)) * 2 - 1;
+                const lz = v * wP, ly = yP - 0.020 * v * v * sc;
+                const locX = rP * cp - lz * sp, locZ = rP * sp + lz * cp;
+                computeLight(m0 * cp * 0.3 + m1 * 0.9, m3 * cp * 0.3 + m4 * 0.9, m6 * cp * 0.3 + m7 * 0.9);
+                const l = clamp01((0.40 + 0.60 * _ldiff + 0.24 * _lrim + pulse * 0.05) * (0.55 + 0.45 * u));
+                setGridVert(k++, m0 * locX + m1 * ly + m2 * locZ + dx, m3 * locX + m4 * ly + m5 * locZ + dy, m6 * locX + m7 * ly + m8 * locZ + dz,
+                            mix(255, 255, dusk) * l, mix(252, 192, dusk) * l, mix(246, 72, dusk) * l);
+              }
+            }
+            flushGridQuads(uN, vN, pid, 1, false);
+          }
+        }
+      }
+
+      // 2. 5 полураскрытых бутончиков ромашки
+      for (let bi = 0; bi < DAISY_BUDS.length; bi++) {
+        const bd = DAISY_BUDS[bi];
+        const m = bd.mat, sc = bd.sc;
+        const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+        const bAge = easeOutCubic(clamp01((age - 0.20 - bd.delay) / 1.1));
+        if (bAge <= 0.05) continue;
+        const bx = bd.x + Math.sin(totalTime * 1.4 + bd.phase) * 0.018;
+        const by = bd.y + Math.cos(totalTime * 1.1 + bd.phase) * 0.014;
+        const bz = bd.z;
+
+        curGroupId = 100;
+        pid++;
+        setGridVert(0, bx, by - 0.04, bz, 50, 134, 46);
+        setGridVert(1, bd.x * 0.14, tieY, bd.z * 0.14, 42, 114, 38);
+        plotSpanEdge(_gx[0], _gy[0], _gz[0], _gr[0], _gg[0], _gb[0], _gx[1], _gy[1], _gz[1], _gr[1], _gg[1], _gb[1], pid, 0);
+
+        curGroupId = 40 + bi;
+        pid++;
+        for (let i = 0; i < 48; i++) {
+          const frac = i / 48, rr = Math.sqrt(frac) * 0.34 * sc * bAge, ang = i * 2.399963;
+          const dome = 0.18 * Math.sqrt(Math.max(0, 1 - frac)) * sc * bAge;
+          const lx = Math.cos(ang) * rr, lz = Math.sin(ang) * rr;
+          plotRgb(m0 * lx + m1 * dome + m2 * lz + bx, m3 * lx + m4 * dome + m5 * lz + by, m6 * lx + m7 * dome + m8 * lz + bz,
+                  252, 204, 58, pid, 2);
+        }
+        for (let pi = 0; pi < 10; pi++) {
+          pid++;
+          const phi = (2 * Math.PI * pi) / 10, cp = Math.cos(phi), sp = Math.sin(phi);
+          const uN = 6, vN = 3;
+          let k = 0;
+          for (let iu = 0; iu < uN; iu++) {
+            const u = 0.08 + (iu / (uN - 1)) * 0.92;
+            const rP = (0.26 + 0.50 * u * Math.sin(0.65)) * sc * bAge;
+            const yP = (0.04 + 0.54 * u * Math.cos(0.65)) * sc * bAge;
+            const wP = Math.sin(Math.PI * u) * 0.14 * sc * bAge;
+            const l = 0.65 + 0.35 * u;
+            for (let iv = 0; iv < vN; iv++) {
+              const v = (iv / (vN - 1)) * 2 - 1;
+              const locX = rP * cp - (v * wP) * sp, locZ = rP * sp + (v * wP) * cp;
+              setGridVert(k++, m0 * locX + m1 * yP + m2 * locZ + bx, m3 * locX + m4 * yP + m5 * locZ + by, m6 * locX + m7 * yP + m8 * locZ + bz,
+                          mix(250, 255, dusk) * l, mix(248, 190, dusk) * l, mix(240, 74, dusk) * l);
+            }
+          }
+          flushGridQuads(uN, vN, pid, 1, false);
+        }
+      }
+
+      // 3. 10 герметичных резных листьев ромашки вокруг купола (0 просветов!)
+      if (fernGrow > 0.05) {
+        curGroupId = 100;
+        for (let fi = 0; fi < 10; fi++) {
+          pid++;
+          const phi = (fi * 2 * Math.PI) / 10 + 0.32;
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          const L = (0.80 + (fi % 2) * 0.16) * fernGrow;
+          const baseY = -0.10 + (fi % 3) * 0.09;
+          const sway = Math.sin(totalTime * 1.2 + fi) * 0.03;
+          const uN = 16, vN = 5;
+          let k = 0;
+          for (let iu = 0; iu < uN; iu++) {
+            const u = iu / (uN - 1);
+            const rL = 0.22 + L * u;
+            const yL = baseY + 0.16 * L * u - (0.38 + sway) * L * u * u;
+            const env = Math.sin(Math.PI * Math.pow(u, 0.72));
+            const feather = 0.42 + 0.58 * Math.pow(Math.abs(Math.sin(u * Math.PI * 5.0)), 0.6);
+            const hw = 0.195 * env * feather;
+            for (let iv = 0; iv < vN; iv++) {
+              const v = (iv / (vN - 1)) * 2 - 1;
+              const wx = rL * cp - (v * hw) * sp;
+              const wz = rL * sp + (v * hw) * cp;
+              const wy = yL + Math.abs(v) * 0.025;
+              computeLight(cp * 0.3 - sp * v * 0.35, 0.88, sp * 0.3 + cp * v * 0.35);
+              const vein = Math.abs(v) < 0.22 ? 0.18 : 0;
+              const l = clamp01(0.24 + 0.68 * _ldiff + 0.22 * _lrim + vein);
+              setGridVert(k++, wx, wy, wz, 42 * l, 138 * l, 54 * l);
+            }
+          }
+          flushGridQuads(uN, vN, pid, 0, false);
+        }
+      }
+
+      // 4. 14 веточек кремово-золотой гипсофилы
+      if (gypsoGrow > 0.05) {
+        curGroupId = 105;
+        for (let gi = 0; gi < DAISY_GYPSO.length; gi++) {
+          const gp = DAISY_GYPSO[gi];
+          const gx = (gp.x + Math.sin(totalTime * 1.5 + gp.phase) * 0.022) * gypsoGrow;
+          const gy = mix(tieY, gp.y + Math.cos(totalTime * 1.3 + gp.phase) * 0.018, gypsoGrow);
+          const gz = gp.z * gypsoGrow;
+          pid++;
+          const cr = mix(255, 255, dusk), cg = mix(246, 212, dusk), cb = mix(212, 112, dusk);
+          for (const [ox, oy, oz] of [[0,0,0], [0.05,0.05,0.04], [-0.05,0.04,-0.04], [0.03,-0.04,-0.05]]) {
+            const bx = gx + ox, by = gy + oy, bz = gz + oz;
+            plotRgb(bx, by, bz, cr, cg, cb, pid, 2);
+            plotRgb(bx + 0.018, by, bz, cr, cg * 0.92, cb * 0.88, pid, 2);
+            plotRgb(bx, by + 0.018, bz, cr, cg * 0.95, cb * 0.90, pid, 2);
+          }
+        }
+      }
+
+      // 5. ГЕРМЕТИЧНЫЙ ДВОЙНОЙ 3D ЗОЛОТОЙ АТЛАСНЫЙ БАНТ (0 ПРОСВЕТОВ!)
+      if (bowAppear > 0.02) {
+        curGroupId = 200;
+        const bSc = 0.35 + 0.65 * bowAppear;
+
+        pid++;
+        const buN = 7, bvN = 32;
+        let k = 0;
+        for (let iu = 0; iu < buN; iu++) {
+          const y = tieY + (iu / (buN - 1) - 0.5) * 0.24 * bSc;
+          for (let iv = 0; iv < bvN; iv++) {
+            const a = (2 * Math.PI * iv) / bvN, ca = Math.cos(a), sa = Math.sin(a);
+            computeLight(ca, 0.1, sa);
+            const sheen = 0.14 * Math.sin(a * 4 + totalTime * 1.6);
+            const l = clamp01(0.36 + 0.62 * _ldiff + 0.28 * _lrim + sheen);
+            setGridVert(k++, 0.245 * ca, y, 0.245 * sa, 250 * l, 204 * l, 128 * l);
+          }
+        }
+        flushGridQuads(buN, bvN, pid, 0, true);
+
+        for (let face = -1; face <= 1; face += 2) {
+          pid++;
+          const nu = 7, nv = 7;
+          let nk = 0;
+          for (let iu = 0; iu < nu; iu++) {
+            const u = (iu / (nu - 1)) * 2 - 1;
+            for (let iv = 0; iv < nv; iv++) {
+              const v = (iv / (nv - 1)) * 2 - 1;
+              const dome = Math.sqrt(Math.max(0.05, 1 - 0.5 * (u*u + v*v)));
+              computeLight(u * 0.5, v * 0.5, face * dome);
+              const l = clamp01(0.38 + 0.60 * _ldiff + 0.26 * _lrim);
+              setGridVert(nk++, u * 0.135 * bSc, tieY + v * 0.125 * bSc, face * (0.24 + 0.085 * dome) * bSc, 255 * l, 212 * l, 138 * l);
+            }
+          }
+          flushGridQuads(nu, nv, pid, 0, false);
+
+          for (let layerB = 0; layerB < 2; layerB++) {
+            const lScale = layerB === 0 ? 1.0 : 0.70;
+            const yTilt  = layerB === 0 ? 0.04 : 0.11;
+            const zOff   = layerB === 0 ? 0.25 : 0.30;
+            for (let side = -1; side <= 1; side += 2) {
+              pid++;
+              const luN = 20, lvN = 6;
+              let lk = 0;
+              for (let iu = 0; iu < luN; iu++) {
+                const t = (iu / (luN - 1)) * Math.PI * 2, sHalf = Math.sin(t * 0.5);
+                const lx = side * (0.12 + 0.54 * lScale * Math.pow(sHalf, 0.85)) * bSc;
+                const ly = tieY + (yTilt + 0.25 * lScale * Math.sin(t) * sHalf) * bSc;
+                const lz = face * (zOff + 0.13 * lScale * Math.cos(t) * bSc);
+                for (let iv = 0; iv < lvN; iv++) {
+                  const v = (iv / (lvN - 1)) * 2 - 1;
+                  computeLight(side * 0.25, v * 0.35, face * 0.90);
+                  const sheen = 0.26 * (Math.cos(t * 2.0 - totalTime * 1.4) * 0.5 + 0.5);
+                  const edgeGold = Math.abs(v) > 0.76 ? 0.18 : 0;
+                  const l = clamp01(0.32 + 0.62 * _ldiff + sheen + edgeGold + 0.22 * _lrim);
+                  setGridVert(lk++, lx, ly + v * 0.105 * lScale * (0.45 + 0.55 * sHalf) * bSc, lz + face * (1 - v*v) * 0.03,
+                              252 * l, 206 * l, 134 * l);
+                }
+              }
+              flushGridQuads(luN, lvN, pid, 0, false);
+            }
+          }
+        }
+
+        for (let side = -1; side <= 1; side += 2) {
+          pid++;
+          const tuN = 18, tvN = 6;
+          let tk = 0;
+          for (let iu = 0; iu < tuN; iu++) {
+            const u = (iu / (tuN - 1)) * bowAppear;
+            const waveSway = Math.sin(totalTime * 1.5 - u * 3.8 + side) * 0.045 * u * u;
+            const cxT = side * (0.10 + 0.38 * Math.pow(u, 0.85) + 0.05 * Math.sin(u * 4.5)) + waveSway;
+            const cyT = tieY - 0.06 - 0.90 * u;
+            const czT = 0.27 + 0.065 * Math.sin(u * 4.2 + totalTime * 1.2);
+            const hw = 0.098 * (0.85 + 0.25 * u);
+            for (let iv = 0; iv < tvN; iv++) {
+              const v = (iv / (tvN - 1)) * 2 - 1;
+              computeLight(side * 0.2, 0.22 * Math.cos(u * 4.2), 0.92);
+              const edgeGold = Math.abs(v) > 0.78 ? 0.20 : 0;
+              const l = clamp01((0.32 + 0.66 * _ldiff + edgeGold + 0.22 * _lrim) * (0.86 + 0.14 * Math.sin(u * 6.0 - totalTime * 1.2)));
+              setGridVert(tk++, cxT + v * hw, cyT, czT + (1 - v*v) * 0.025, 250 * l, 202 * l, 130 * l);
+            }
+          }
+          flushGridQuads(tuN, tvN, pid, 0, false);
+        }
+      }
+      curGroupId = 0;
+    }
+
+    // === ПОСТ-ОБРАБОТКА: ЗАКРЫТИЕ МИКРО-ДЫР + КОНТАКТНЫЕ ТЕНИ (БЕЗ ПЕРЕЗАТЕМНЕНИЯ!) ===
+    function postProcessBuffer() {
+      for (let gy = 1; gy < rows - 1; gy++) {
+        const ro = gy * cols;
+        for (let gx = 1; gx < cols - 1; gx++) {
+          const idx = ro + gx;
+          if (occBuf[idx]) continue;
+          const u = idx - cols, d = idx + cols, l = idx - 1, r = idx + 1;
+          let a = -1, b = -1;
+          if (partIdBuf[u] && partIdBuf[u] === partIdBuf[d]) { a = u; b = d; }
+          else if (partIdBuf[l] && partIdBuf[l] === partIdBuf[r]) { a = l; b = r; }
+          if (a !== -1) {
+            occBuf[idx] = 1;
+            partIdBuf[idx] = partIdBuf[a];
+            tagBuf[idx] = tagBuf[a];
+            zbuf[idx] = 0.5 * (zbuf[a] + zbuf[b]);
+            rBuf[idx] = (rBuf[a] + rBuf[b]) >> 1;
+            gBuf[idx] = (gBuf[a] + gBuf[b]) >> 1;
+            bBuf[idx] = (bBuf[a] + bBuf[b]) >> 1;
+          }
+        }
+      }
+
+      const cols2 = cols * 2;
+      for (let gy = 2; gy < rows - 2; gy++) {
+        const ro = gy * cols;
+        for (let gx = 2; gx < cols - 2; gx++) {
+          const idx = ro + gx;
+          if (!occBuf[idx] || tagBuf[idx] === 2) continue;
+          const myId = partIdBuf[idx], myZ = zbuf[idx];
+          let behind1 = 0, front1 = 0;
+
+          const n0 = idx - cols, n1 = idx + cols, n2 = idx - 1, n3 = idx + 1;
+          for (let k = 0; k < 4; k++) {
+            const ni = k === 0 ? n0 : (k === 1 ? n1 : (k === 2 ? n2 : n3));
+            if (!occBuf[ni]) front1 += 0.38;
+            else if (partIdBuf[ni] !== myId) {
+              const dz = zbuf[ni] - myZ;
+              if (dz > 0.015) behind1 += 1.0;
+              else if (dz < -0.015) front1 += 1.0;
+            }
+          }
+
+          if (behind1 > 0) {
+            const myGrp = groupIdBuf[idx];
+            let crossGroup = false;
+            if (myGrp !== 0) {
+              for (let k = 0; k < 4; k++) {
+                const ni = k === 0 ? n0 : (k === 1 ? n1 : (k === 2 ? n2 : n3));
+                if (occBuf[ni] && groupIdBuf[ni] !== myGrp && zbuf[ni] - myZ > 0.015) { crossGroup = true; break; }
+              }
+            }
+            // Между разными цветами или между бабочкой/пчелой и цветком — глубокая чёткая тень; внутри одного цветка ромашки — деликатная!
+            const strength = (activeScene === 4 && !crossGroup) ? 0.18 : 0.40;
+            const floorF   = (activeScene === 4 && !crossGroup) ? 0.62 : 0.28;
+            const f = Math.max(floorF, 1 - strength * behind1);
+            rBuf[idx] = (rBuf[idx] * f) | 0;
+            gBuf[idx] = (gBuf[idx] * f) | 0;
+            bBuf[idx] = (bBuf[idx] * f) | 0;
+          } else {
+            let behind2 = 0;
+            const d0 = idx - cols2, d1 = idx + cols2, d2 = idx - 2, d3 = idx + 2;
+            if (occBuf[d0] && partIdBuf[d0] !== myId && zbuf[d0] - myZ > 0.024) behind2 += 0.5;
+            if (occBuf[d1] && partIdBuf[d1] !== myId && zbuf[d1] - myZ > 0.024) behind2 += 0.5;
+            if (occBuf[d2] && partIdBuf[d2] !== myId && zbuf[d2] - myZ > 0.024) behind2 += 0.5;
+            if (occBuf[d3] && partIdBuf[d3] !== myId && zbuf[d3] - myZ > 0.024) behind2 += 0.5;
+            if (behind2 > 0) {
+              const f = Math.max(activeScene === 4 ? 0.78 : 0.62, 1 - (activeScene === 4 ? 0.10 : 0.18) * Math.min(2.0, behind2));
+              rBuf[idx] = (rBuf[idx] * f) | 0;
+              gBuf[idx] = (gBuf[idx] * f) | 0;
+              bBuf[idx] = (bBuf[idx] * f) | 0;
+            } else if (front1 > 0 && tagBuf[idx] === 1) {
+              const add = (24 * Math.min(1.4, front1)) | 0;
+              rBuf[idx] = Math.min(255, rBuf[idx] + add);
+              gBuf[idx] = Math.min(255, gBuf[idx] + add);
+              bBuf[idx] = Math.min(255, bBuf[idx] + add);
+            }
+          }
+        }
+      }
+    }
+
+    // === ЧАСТИЦЫ ПОЯВЛЕНИЯ (ВКЛЮЧАЯ ТОЧНЫЙ ПРИЛЁТ БЕЛЫХ ЛЕПЕСТКОВ РОМАШЕК СЛЕВА СВЕРХУ!) ===
+    let gatherParticles = [];
+    let gatherCenters = [];
+    let daisyFlyPetals = [];
+    let dissolveParticles = [];
+
+    function initGatherForScene(sceneId) {
+      gatherParticles = [];
+      gatherCenters = [];
+      daisyFlyPetals = [];
+      const minDim = Math.min(W, H);
+      const scMeta = SCENES[sceneId];
+      const chars = CONFIG.petalChars;
+
+      if (sceneId === 0) {
+        // 0: Роза — 5 спиральных потоков букв
+        const cx = W * 0.5, cy = H * scMeta.cyFrac;
+        gatherCenters.push({ x: cx, y: cy, rgb: scMeta.halo, delay: 0 });
+        for (let i = 0; i < 175; i++) {
+          const angle = ((i % 5) / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.50;
+          const startR = minDim * (0.24 + Math.random() * 0.40);
+          const li = (155 + ((Math.random() * 95) | 0)) * 3;
+          gatherParticles.push({
+            cx, cy, startAngle: angle, targetAngle: angle + 2.3 + Math.random() * 1.2,
+            startR, targetR: minDim * (0.014 + Math.random() * 0.065),
+            delay: (i / 175) * 0.55, dur: 1.25 + Math.random() * 0.48,
+            rgb: [LUT_ROSE[li], LUT_ROSE[li + 1], LUT_ROSE[li + 2]],
+            ch: chars[i % chars.length], size: textCell + 1,
+            prevX: cx + Math.cos(angle) * startR, prevY: cy + Math.sin(angle) * startR, inited: false
+          });
+        }
+      } else if (sceneId === 1) {
+        // 1: 3 Пиона — 3 разноцветных спиральных потока БУКВ «ЯТЕБЯЛЮБЛЮ♡»
+        const scale = Math.min(W * 0.258, H * 0.228);
+        const scX = W * 0.5, scY = H * scMeta.cyFrac;
+        for (let si = 0; si < PEONY_SPECS.length; si++) {
+          const sp = PEONY_SPECS[si];
+          const [tx, ty] = projectScreen(sp.px, sp.py, sp.pz, 0, scMeta.basePitch, scale, scX, scY, scMeta.camDist);
+          gatherCenters.push({ x: tx, y: ty, rgb: sp.rgb, delay: sp.delay * 0.6 });
+          for (let i = 0; i < 66; i++) {
+            const angle = ((i % 4) / 4) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+            const startR = minDim * (0.14 + Math.random() * 0.24);
+            const li = (160 + ((Math.random() * 90) | 0)) * 3;
+            gatherParticles.push({
+              cx: tx, cy: ty, startAngle: angle, targetAngle: angle + 2.1 + Math.random() * 1.1,
+              startR, targetR: minDim * (0.01 + Math.random() * 0.045),
+              delay: sp.delay * 0.55 + (i / 66) * 0.42, dur: 1.08 + Math.random() * 0.44,
+              rgb: [sp.lut[li], sp.lut[li + 1], sp.lut[li + 2]],
+              ch: chars[(i + si * 3) % chars.length], size: textCell + 1,
+              prevX: tx + Math.cos(angle) * startR, prevY: ty + Math.sin(angle) * startR, inited: false
+            });
+          }
+        }
+      } else if (sceneId === 2) {
+        // 2: Тюльпаны — слетающиеся яркие кораллово-розовые мозаичные лепестки-кластеры (как в 1000020612.mp4!)
+        const scale = Math.min(W * 0.285, H * 0.232);
+        const scX = W * 0.5, scY = H * scMeta.cyFrac;
+        for (let ti = 0; ti < TULIP_SPECS.length; ti++) {
+          const tp = TULIP_SPECS[ti];
+          const [tx, ty] = projectScreen(tp.x, tp.y + 0.24, tp.z, 0, scMeta.basePitch, scale, scX, scY, scMeta.camDist);
+          for (let k = 0; k < 16; k++) {
+            const ang = Math.random() * Math.PI * 2;
+            const startR = minDim * (0.15 + Math.random() * 0.36);
+            gatherParticles.push({
+              cx: tx, cy: ty, startAngle: ang, targetAngle: ang + (Math.random() - 0.5) * 1.4,
+              startR, targetR: Math.random() * 12,
+              delay: 0.10 + tp.delay * 0.65 + Math.random() * 0.42, dur: 0.95 + Math.random() * 0.45,
+              rgb: [255, 138 + ((Math.random() * 64) | 0), 158 + ((Math.random() * 54) | 0)],
+              ch: null, size: mosaicCell + 2.5,
+              prevX: tx + Math.cos(ang) * startR, prevY: ty + Math.sin(ang) * startR, inited: false
+            });
+          }
+        }
+      } else if (sceneId === 3) {
+        // 3: Лилии — мягкие неоновые вспышки в центрах 6 лилий
+        const scale = Math.min(W * 0.292, H * 0.230);
+        const scX = W * 0.5, scY = H * scMeta.cyFrac;
+        for (let li = 0; li < LILY_SPECS.length; li++) {
+          const sp = LILY_SPECS[li];
+          if (sp.bud) continue;
+          const [tx, ty] = projectScreen(sp.x, sp.y, sp.z, 0, scMeta.basePitch, scale, scX, scY, scMeta.camDist);
+          gatherCenters.push({ x: tx, y: ty, rgb: [252, 124, 216], delay: 0.25 + sp.delay * 0.65 });
+        }
+      } else {
+        // 4: Ромашки — поток белых лепестков летит по дуге СЛЕВА СВЕРХУ на все 15 бутонов!
+        const scale = Math.min(W * 0.292, H * 0.226);
+        const scX = W * 0.5, scY = H * scMeta.cyFrac;
+        for (let di = 0; di < DAISY_SPECS.length; di++) {
+          const ds = DAISY_SPECS[di];
+          const [tx, ty] = projectScreen(ds.x, ds.y, ds.z, 0, scMeta.basePitch, scale, scX, scY, scMeta.camDist);
+          const arrivalT = 0.82 + ds.delay * 1.15;
+          for (let k = 0; k < 13; k++) {
+            const dur = 0.78 + Math.random() * 0.52;
+            const landT = arrivalT + (k / 14) * 0.65;
+            const startT = Math.max(0.02, landT - dur);
+            // Стартуют из верхнего левого угла, как на 00:00–00:01 видео!
+            const startX = -W * (0.04 + Math.random() * 0.14) + Math.random() * W * 0.32;
+            const startY = -H * (0.04 + Math.random() * 0.10) + Math.random() * H * 0.24;
+            const endAngle = (k / 14) * Math.PI * 2 + Math.random() * 0.4;
+            const endOffR = 6 + Math.random() * 18;
+            daisyFlyPetals.push({
+              sx: startX, sy: startY,
+              ex: tx + Math.cos(endAngle) * endOffR,
+              ey: ty + Math.sin(endAngle) * endOffR,
+              ctrlX: mix(startX, tx, 0.48) + (Math.random() - 0.5) * 90,
+              ctrlY: mix(startY, ty, 0.35) - (35 + Math.random() * 65),
+              startT, dur,
+              len: 8 + Math.random() * 8,
+              wid: 2.6 + Math.random() * 2.2,
+              rot0: Math.random() * Math.PI * 2,
+              rotSpeed: (Math.random() > 0.5 ? 1 : -1) * (3.5 + Math.random() * 5.0),
+              flutterPhase: Math.random() * Math.PI * 2
+            });
+          }
+        }
+      }
+    }
+
+    function dissolveThreshold(gx, gy) {
+      const cx = W * 0.5, cy = H * SCENES[activeScene].cyFrac;
+      const rad = Math.min(W, H) * 0.45;
+      const dx = (gx * curCell - cx) / rad, dy = (gy * curCell - cy) / rad;
+      const dist = Math.hypot(dx, dy);
+      const dirX = dissolveDir < 0 ? dx : -dx;
+      const wave = Math.sin(dx * 4.8 + dy * 3.5) * 0.048 + Math.cos(dx * 7.5 - dy * 5.8) * 0.024;
+      const sweep = (1 - (dirX * 0.78 - dy * 0.26 + 1) * 0.5) * 0.54;
+      const radial = (1 - clamp01(dist * 0.78)) * 0.20;
+      return clamp01(sweep + radial + wave + 0.03) * 0.74;
+    }
+
+    function beginEnterScene(newScene) {
+      activeScene = newScene;
+      targetScene = newScene;
+      sceneMode = 'entering';
+      sceneAge = 0;
+      dissolveAge = 0;
+      prevDissolveP = -0.02;
+
+      autoYaw = 0; userYaw = 0; yawVel = 0; pitchVel = 0;
+      userPitch = SCENES[newScene].basePitch;
+
+      updateNavUI(activeScene);
+      applyTitlePalette(SCENES[activeScene]);
+      initGatherForScene(activeScene);
+      resetButterfly();
+      resetBee();
+      creatureDust.length = 0;
+
+      // Надпись «я тебя люблю» всегда видна (плавно появляется при первом старте, дальше мягко переливается)
+      if (!titlePhase) setTitlePhase('enter');
+    }
+
+    // === ВЫВОД СЦЕН С БУКВАМИ (РОЗА И 3 ПИОНА): ЯРКИЙ RETINA БАРХАТ + СИЯЮЩИЕ БУКВЫ «ЯТЕБЯЛЮБЛЮ♡» ===
+    function flushTextVelvetToCanvas(isDissolving, dissolveP) {
+      ctx.clearRect(0, 0, W, H);
+      const alphaFade = isDissolving ? 1 : easeOutCubic(clamp01(sceneAge / 0.80));
+      if (alphaFade < 0.01) { updateGlow(); return; }
+
+      const chars = CONFIG.petalChars;
+      const clen = chars.length;
+      const half = curCell * 0.5;
+      const bgTile = Math.max(2, curCell - 0.5);
+
+      ctx.globalAlpha = alphaFade;
+      ctx.font = `700 ${Math.max(6, Math.round(curCell * 1.15))}px "SF Mono", Menlo, Consolas, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let gy = 0; gy < rows; gy++) {
+        const ro = gy * cols;
+        const y0 = gy * curCell;
+        const cy = y0 + half;
+
+        for (let gx = 0; gx < cols; gx++) {
+          const idx = ro + gx;
+          if (!occBuf[idx]) continue;
+
+          let r = rBuf[idx], g = gBuf[idx], b = bBuf[idx];
+          const x0 = gx * curCell;
+          const cx = x0 + half;
+          const ch = tagBuf[idx] === 2 ? '♡' : chars[(gx + gy * 3) % clen];
+
+          if (isDissolving) {
+            const th = dissolveThreshold(gx, gy);
+            if (dissolveP >= th) {
+              if (prevDissolveP < th && dissolveParticles.length < 3400) {
+                const depth = 0.70 + Math.random() * 0.85;
+                dissolveParticles.push({
+                  x: cx, y: cy, prevX: cx, prevY: cy,
+                  vx: dissolveDir * (34 + Math.random() * 72) * depth,
+                  vy: (-26 + (Math.random() - 0.5) * 46) * depth,
+                  accelX: dissolveDir * (72 + Math.random() * 94) * depth,
+                  accelY: (-16 - Math.random() * 26) * depth,
+                  swirlPhase: Math.random() * Math.PI * 2,
+                  swirlFreq: 2.3 + Math.random() * 2.4,
+                  swirlAmp: 22 + Math.random() * 34,
+                  alpha: 1, fade: 0.70 + Math.random() * 0.52,
+                  size: curCell, ch,
+                  color: `rgb(${r},${g},${b})`
+                });
+              }
+              continue;
+            }
+            const distToFront = th - dissolveP;
+            if (distToFront < 0.07) {
+              const boost = (1 - distToFront / 0.07) * 95;
+              r = Math.min(255, (r + boost) | 0);
+              g = Math.min(255, (g + boost * 0.85) | 0);
+              b = Math.min(255, (b + boost * 0.75) | 0);
+            }
+          }
+
+          // 1) Мягкая сочная подложка только на освещённых участках (тёмные границы между лепестками остаются глубокими!)
+          if (r + g + b > 64) {
+            ctx.fillStyle = `rgba(${(r * 0.52) | 0},${(g * 0.52) | 0},${(b * 0.52) | 0},0.85)`;
+            ctx.fillRect(x0, y0, bgTile, bgTile);
+          }
+
+          // 2) Яркая сияющая буква «ЯТЕБЯЛЮБЛЮ♡» поверх подложки
+          const lr = Math.min(255, (r * 1.18 + 18) | 0);
+          const lg = Math.min(255, (g * 1.18 + 12) | 0);
+          const lb = Math.min(255, (b * 1.18 + 14) | 0);
+          ctx.fillStyle = `rgb(${lr},${lg},${lb})`;
+          ctx.fillText(ch, cx, cy);
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      if (isDissolving) prevDissolveP = dissolveP;
+      updateGlow();
+    }
+
+    // === ВЫВОД УЛЬТРА-ЧЁТКОЙ RETINA DPR ФАСЕТНОЙ МОЗАИКИ (ТЮЛЬПАНЫ, ЛИЛИИ, РОМАШКИ + 3D ПЧЕЛА) ===
+    function flushCrystalMosaicToCanvas(isDissolving, dissolveP) {
+      mosaicU32.fill(0);
+      const mW = mosaicCanvas.width;
+      const mH = mosaicCanvas.height;
+      const cellDev = Math.max(2, Math.round(curCell * DPR));
+      const tileDev = Math.max(2, cellDev - 1); // ровно 1 физический пиксель тёмного шва — эффект ювелирной мозаики!
+      const alphaFade = (isDissolving || activeScene === 4) ? 1 : easeOutCubic(clamp01(sceneAge / 0.65));
+      const aByte = (alphaFade * 255) | 0;
+      if (aByte < 2) {
+        ctx.clearRect(0, 0, W, H);
+        updateGlow();
+        return;
+      }
+
+      for (let gy = 0; gy < rows; gy++) {
+        const ro = gy * cols;
+        const y0 = gy * cellDev;
+        if (y0 + tileDev > mH) continue;
+
+        for (let gx = 0; gx < cols; gx++) {
+          const idx = ro + gx;
+          if (!occBuf[idx]) continue;
+
+          let r = rBuf[idx], g = gBuf[idx], b = bBuf[idx];
+
+          if (isDissolving) {
+            const th = dissolveThreshold(gx, gy);
+            if (dissolveP >= th) {
+              if (prevDissolveP < th && dissolveParticles.length < 3600 && (gx + gy) % 3 === 0) {
+                const depth = 0.70 + Math.random() * 0.85;
+                const cssX = gx * curCell + curCell * 0.5;
+                const cssY = gy * curCell + curCell * 0.5;
+                dissolveParticles.push({
+                  x: cssX, y: cssY, prevX: cssX, prevY: cssY,
+                  vx: dissolveDir * (34 + Math.random() * 72) * depth,
+                  vy: (-26 + (Math.random() - 0.5) * 46) * depth,
+                  accelX: dissolveDir * (72 + Math.random() * 94) * depth,
+                  accelY: (-16 - Math.random() * 26) * depth,
+                  swirlPhase: Math.random() * Math.PI * 2,
+                  swirlFreq: 2.3 + Math.random() * 2.4,
+                  swirlAmp: 22 + Math.random() * 34,
+                  alpha: 1, fade: 0.72 + Math.random() * 0.52,
+                  size: Math.max(2, curCell), ch: null,
+                  color: `rgb(${r},${g},${b})`
+                });
+              }
+              continue;
+            }
+            const distToFront = th - dissolveP;
+            if (distToFront < 0.07) {
+              const boost = (1 - distToFront / 0.07) * 95;
+              r = Math.min(255, (r + boost) | 0);
+              g = Math.min(255, (g + boost * 0.85) | 0);
+              b = Math.min(255, (b + boost * 0.75) | 0);
+            }
+          }
+
+          const x0 = gx * cellDev;
+          if (x0 + tileDev > mW) continue;
+          const packed = (aByte << 24) | (b << 16) | (g << 8) | r;
+          // Кристаллическая огранка: верхний-левый блик + лёгкая тень снизу-справа
+          const hiR = Math.min(255, r + 34), hiG = Math.min(255, g + 34), hiB = Math.min(255, b + 34);
+          const loR = (r * 0.84) | 0, loG = (g * 0.84) | 0, loB = (b * 0.84) | 0;
+          const packedHi = (aByte << 24) | (hiB << 16) | (hiG << 8) | hiR;
+          const packedLo = (aByte << 24) | (loB << 16) | (loG << 8) | loR;
+          const last = tileDev - 1;
+          const isLit = tagBuf[idx] >= 1;
+
+          for (let dy = 0; dy < tileDev; dy++) {
+            const pRow = (y0 + dy) * mW + x0;
+            for (let dx = 0; dx < tileDev; dx++) {
+              let pxVal = packed;
+              if (isLit && dy === 0 && dx === 0) pxVal = packedHi;
+              else if (tileDev >= 3 && (dy === last || dx === last)) pxVal = packedLo;
+              mosaicU32[pRow + dx] = pxVal;
+            }
+          }
+        }
+      }
+
+      mosaicCtx.putImageData(mosaicImgData, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mosaicCanvas, 0, 0, mW, mH, 0, 0, W, H);
+      ctx.imageSmoothingEnabled = true;
+
+      if (isDissolving) prevDissolveP = dissolveP;
+      updateGlow();
+    }
+
+    function renderActiveScene(pulse) {
+      const scMeta = SCENES[activeScene];
+      curCell = scMeta.isTextMode ? textCell : mosaicCell;
+      cols = Math.ceil(W / curCell);
+      rows = Math.ceil(H / curCell);
+      const n = cols * rows;
+
+      const isDissolving = sceneMode === 'dissolving';
+      const dissolveP = isDissolving ? clamp01(dissolveAge / CONFIG.transitionDissolve) : -1;
+      if (isDissolving && dissolveP > 0.78) {
+        ctx.clearRect(0, 0, W, H);
+        updateGlow();
+        return;
+      }
+
+      zbuf.fill(-1e9, 0, n);
+      occBuf.fill(0, 0, n);
+      partIdBuf.fill(0, 0, n);
+      tagBuf.fill(0, 0, n);
+      groupIdBuf.fill(0, 0, n);
+      curGroupId = 0;
+
+      const age = isDissolving ? lockedAge : sceneAge;
+      const yaw = autoYaw + userYaw;
+      const pitch = userPitch + Math.sin(totalTime * 0.72) * 0.022;
+      _cosY = Math.cos(yaw); _sinY = Math.sin(yaw);
+      _cosP = Math.cos(pitch); _sinP = Math.sin(pitch);
+      _cx = W * 0.5;
+      _cy = H * scMeta.cyFrac;
+      _camDist = scMeta.camDist;
+
+      const breath = 1 + pulse * 0.016;
+      if (activeScene === 0) {
+        const appearScale = easeOutCubic(clamp01((age - 0.85) / 1.37));
+        _scale = Math.min(W * 0.275, H * 0.236) * (0.24 + 0.76 * appearScale) * breath;
+        rasterizeRose(age, pulse);
+      } else if (activeScene === 1) {
+        _scale = Math.min(W * 0.258, H * 0.228) * breath;
+        rasterizePeonies(age, pulse);
+        rasterizeButterfly3D(pulse);
+      } else if (activeScene === 2) {
+        _scale = Math.min(W * 0.286, H * 0.228) * breath;
+        rasterizeTulips(age, pulse);
+      } else if (activeScene === 3) {
+        _scale = Math.min(W * 0.292, H * 0.230) * breath;
+        rasterizeLilies(age, pulse);
+      } else {
+        _scale = Math.min(W * 0.292, H * 0.226) * breath;
+        rasterizeDaisies(age, pulse);
+        rasterizeBee3D(pulse);
+      }
+
+      postProcessBuffer();
+
+      if (scMeta.isTextMode) {
+        flushTextVelvetToCanvas(isDissolving, dissolveP);
+      } else {
+        flushCrystalMosaicToCanvas(isDissolving, dissolveP);
+      }
+    }
+
+
+    // =========================================================================
+    // === НАТИВНЫЕ 3D БАБОЧКА (ПИОНЫ: ИЗ БУКВ «ЯТЕБЯЛЮБЛЮ♡») И 3D ПЧЕЛА (РОМАШКИ: ИЗ КРИСТАЛЛОВ) ===
+    // =========================================================================
+    const creatureDust = [];
+
+    function spawnCreatureDust(wx, wy, wz, col, count, speed) {
+      const rx = wx * _cosY + wz * _sinY;
+      const rz = -wx * _sinY + wz * _cosY;
+      const py = wy * _cosP - rz * _sinP;
+      const pz = wy * _sinP + rz * _cosP;
+      const persp = _camDist / Math.max(0.5, _camDist - pz);
+      const sx = _cx + rx * _scale * persp;
+      const sy = _cy - py * _scale * persp;
+
+      for (let i = 0; i < count; i++) {
+        if (creatureDust.length > 140) break;
+        const a = Math.random() * Math.PI * 2;
+        const sp = (0.3 + Math.random() * 0.7) * speed;
+        creatureDust.push({
+          x: sx + (Math.random() - 0.5) * 6,
+          y: sy + (Math.random() - 0.5) * 6,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp - 9,
+          r: 1.0 + Math.random() * 1.6,
+          life: 0,
+          maxLife: 0.45 + Math.random() * 0.55,
+          col
+        });
+      }
+    }
+
+    function norm3(x, y, z) {
+      const l = Math.hypot(x, y, z) || 1;
+      return [x / l, y / l, z / l];
+    }
+    function cross3(a, b) {
+      return [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+    }
+    function evalBezier3(p0, p1, p2, p3, t) {
+      const u = 1 - t, u2 = u * u, t2 = t * t;
+      return {
+        pos: [
+          u2*u*p0[0] + 3*u2*t*p1[0] + 3*u*t2*p2[0] + t2*t*p3[0],
+          u2*u*p0[1] + 3*u2*t*p1[1] + 3*u*t2*p2[1] + t2*t*p3[1],
+          u2*u*p0[2] + 3*u2*t*p1[2] + 3*u*t2*p2[2] + t2*t*p3[2]
+        ],
+        vel: [
+          3*u2*(p1[0]-p0[0]) + 6*u*t*(p2[0]-p1[0]) + 3*t2*(p3[0]-p2[0]),
+          3*u2*(p1[1]-p0[1]) + 6*u*t*(p2[1]-p1[1]) + 3*t2*(p3[1]-p2[1]),
+          3*u2*(p1[2]-p0[2]) + 6*u*t*(p2[2]-p1[2]) + 3*t2*(p3[2]-p2[2])
+        ]
+      };
+    }
+
+    function getPeonyPerch(i) {
+      const sp = PEONY_SPECS[i % PEONY_SPECS.length];
+      const m = sp.mat;
+      const h = 0.43 * sp.sc;
+      return { pos: [sp.px + m[1]*h, sp.py + m[4]*h, sp.pz + m[7]*h], up: [m[1], m[4], m[7]] };
+    }
+
+    function getDaisyPerch(i) {
+      const ds = DAISY_SPECS[i % DAISY_SPECS.length];
+      const m = ds.mat;
+      const h = 0.24 * ds.sc;
+      const swX = Math.sin(totalTime * 1.25 + ds.phase) * 0.018;
+      const swY = Math.cos(totalTime * 1.05 + ds.phase) * 0.014;
+      return { pos: [ds.x + swX + m[1]*h, ds.y + swY + m[4]*h, ds.z + m[7]*h], up: [m[1], m[4], m[7]] };
+    }
+
+    // === 1. НАТИВНАЯ 3D БАБОЧКА ИЗ БУКВ «ЯТЕБЯЛЮБЛЮ♡» (СЦЕНА 1 — ПИОНЫ) ===
+    const butterfly = {
+      active: false, state: 'idle', stateT: 0, dur: 3.0,
+      curIdx: 0, nextIdx: 0,
+      p0: [1.5, 1.3, 0.8], p1: [0.8, 1.5, 1.0], p2: [0.2, 1.1, 0.4], p3: [0, 0.8, -0.3],
+      pos: [1.5, 1.3, 0.8], fwd: [-0.7, 0.2, 0.6], up: [0, 1, 0],
+      wingAngle: 0.3, wingPhase: 0, dustTimer: 0,
+      order: [0, 2, 1], orderStep: 0
+    };
+
+    function resetButterfly() {
+      butterfly.active = false; butterfly.state = 'idle'; butterfly.stateT = 0;
+      butterfly.orderStep = 0; butterfly.wingPhase = 0; butterfly.dustTimer = 0;
+    }
+
+    function launchButterflyFlight(fromPos, toIdx, isEntry) {
+      const target = getPeonyPerch(toIdx);
+      butterfly.state = 'flying';
+      butterfly.stateT = 0;
+      butterfly.dur = isEntry ? 2.85 : 3.15;
+      butterfly.nextIdx = toIdx;
+      butterfly.p0 = [fromPos[0], fromPos[1], fromPos[2]];
+      butterfly.p3 = [target.pos[0], target.pos[1], target.pos[2]];
+
+      const side = (butterfly.orderStep % 2 === 0 ? 1 : -1);
+      const midX = (fromPos[0] + target.pos[0]) * 0.5;
+      const midZ = (fromPos[2] + target.pos[2]) * 0.5;
+      const peakY = Math.max(fromPos[1], target.pos[1]) + (isEntry ? 0.50 : 0.66);
+      butterfly.p1 = [mix(fromPos[0], midX, 0.55) + side * 0.52, peakY + 0.10, mix(fromPos[2], midZ, 0.55) + 0.56];
+      butterfly.p2 = [mix(midX, target.pos[0], 0.55) - side * 0.30, peakY - 0.06, mix(midZ, target.pos[2], 0.55) + 0.42];
+    }
+
+    function updateButterfly(dt) {
+      if (activeScene !== 1) { if (butterfly.active) resetButterfly(); return; }
+      if (sceneMode === 'dissolving') return; // При смене сцены бабочка рассыпается волной букв вместе с пионами!
+
+      if (!butterfly.active) {
+        if (sceneAge >= 1.55) {
+          butterfly.active = true;
+          butterfly.orderStep = 0;
+          launchButterflyFlight([1.48, 1.28, 0.88], butterfly.order[0], true);
+        } else return;
+      }
+
+      butterfly.stateT += dt;
+
+      if (butterfly.state === 'flying') {
+        const rawT = clamp01(butterfly.stateT / butterfly.dur);
+        const t = easeInOutCubic(rawT);
+        const res = evalBezier3(butterfly.p0, butterfly.p1, butterfly.p2, butterfly.p3, t);
+
+        const glideDip = 1.0 - 0.32 * Math.sin(rawT * Math.PI);
+        butterfly.wingPhase += dt * (34 * glideDip + 12);
+        const flap = Math.sin(butterfly.wingPhase);
+        const landEase = smoothstep(0.78, 1.0, rawT);
+        butterfly.wingAngle = mix(-0.16 + (flap * 0.5 + 0.5) * 1.28, 0.38, landEase);
+
+        const bob = -flap * 0.032 * (1 - landEase);
+        const sway = Math.sin(rawT * Math.PI * 2.0) * 0.055 * (1 - landEase);
+        butterfly.pos = [res.pos[0] + sway, res.pos[1] + bob, res.pos[2]];
+
+        const vlen = Math.hypot(res.vel[0], res.vel[1], res.vel[2]);
+        if (vlen > 0.02) {
+          const tf = norm3(res.vel[0], res.vel[1] * 0.55 + 0.14, res.vel[2]);
+          butterfly.fwd = norm3(
+            mix(butterfly.fwd[0], tf[0], Math.min(1, dt * 7)),
+            mix(butterfly.fwd[1], tf[1], Math.min(1, dt * 7)),
+            mix(butterfly.fwd[2], tf[2], Math.min(1, dt * 7))
+          );
+        }
+        const perchUp = getPeonyPerch(butterfly.nextIdx).up;
+        butterfly.up = norm3(mix(0, perchUp[0], landEase), mix(1, perchUp[1], landEase), mix(0, perchUp[2], landEase));
+
+        butterfly.dustTimer += dt;
+        if (butterfly.dustTimer > 0.055 && rawT < 0.92) {
+          butterfly.dustTimer = 0;
+          spawnCreatureDust(butterfly.pos[0], butterfly.pos[1], butterfly.pos[2], Math.random() < 0.5 ? '#8ff6ff' : '#ffe49e', 1, 18);
+        }
+
+        if (rawT >= 1.0) {
+          butterfly.state = 'perched';
+          butterfly.stateT = 0;
+          butterfly.dur = 3.6 + Math.random() * 1.1;
+          butterfly.curIdx = butterfly.nextIdx;
+        }
+      } else if (butterfly.state === 'perched') {
+        const perch = getPeonyPerch(butterfly.curIdx);
+        butterfly.pos = [perch.pos[0], perch.pos[1], perch.pos[2]];
+        butterfly.up = perch.up;
+        // Плавное дыхание крыльями (от широко раскрытых 0.14 до почти сложенных 1.24)
+        const breath = 0.5 - 0.5 * Math.cos(butterfly.stateT * 1.75);
+        butterfly.wingAngle = 0.14 + Math.pow(breath, 1.30) * 1.12;
+
+        if (butterfly.stateT >= butterfly.dur) {
+          butterfly.orderStep = (butterfly.orderStep + 1) % butterfly.order.length;
+          const nextIdx = butterfly.order[butterfly.orderStep];
+          spawnCreatureDust(butterfly.pos[0], butterfly.pos[1], butterfly.pos[2], '#a6f8ff', 5, 26);
+          launchButterflyFlight(butterfly.pos, nextIdx, false);
+        }
+      }
+    }
+
+    // Растеризация 3D-бабочки НАПРЯМУЮ в общий Z-буфер пионов (из тех же сияющих букв «ЯТЕБЯЛЮБЛЮ♡»!)
+    function rasterizeButterfly3D(pulse) {
+      if (!butterfly.active) return;
+
+      const fwd = norm3(butterfly.fwd[0], butterfly.fwd[1], butterfly.fwd[2]);
+      let right = cross3(fwd, butterfly.up);
+      if (Math.hypot(right[0], right[1], right[2]) < 0.01) right = [1, 0, 0];
+      right = norm3(right[0], right[1], right[2]);
+      const up = norm3(...cross3(right, fwd));
+
+      const bx = butterfly.pos[0], by = butterfly.pos[1], bz = butterfly.pos[2];
+      const sc = 0.44;
+      const cf = Math.cos(butterfly.wingAngle), sf = Math.sin(butterfly.wingAngle);
+      curGroupId = 350;
+      let pid = 950;
+
+      // 1. Крылья (передние и задние ласточкины крылья с переливом бирюзы, шампань-золота, глубокой каймы и жемчужных точек!)
+      for (let side = -1; side <= 1; side += 2) {
+        const wdx = side * right[0] * cf + up[0] * sf;
+        const wdy = side * right[1] * cf + up[1] * sf;
+        const wdz = side * right[2] * cf + up[2] * sf;
+        const wnx = -side * right[0] * sf + up[0] * cf;
+        const wny = -side * right[1] * sf + up[1] * cf;
+        const wnz = -side * right[2] * sf + up[2] * cf;
+
+        computeLight(wnx, wny, wnz);
+        const wingLit = clamp01(0.42 + 0.52 * _ldiff + 0.32 * _lrim + pulse * 0.08);
+
+        // Переднее крыло (герметичные квады!)
+        pid++;
+        const uN = 16, vN = 10;
+        let k = 0;
+        for (let iu = 0; iu < uN; iu++) {
+          const u = iu / (uN - 1);
+          const yLead  = 0.14 + 0.78 * Math.pow(u, 0.72) - 0.12 * Math.pow(u, 2.6);
+          const yTrail = -0.06 + 0.08 * Math.sin(u * Math.PI) + 0.24 * Math.pow(u, 1.8);
+          const taper = u < 0.999 ? Math.pow(Math.sin(Math.PI * Math.pow(u, 0.65)), 0.32) : 0;
+          const yMid = 0.5 * (yLead + yTrail);
+          const yHalf = 0.5 * (yLead - yTrail) * taper;
+          const fx = 0.05 + 1.20 * u;
+
+          for (let iv = 0; iv < vN; iv++) {
+            const v = (iv / (vN - 1)) * 2 - 1;
+            const fy = yMid + v * yHalf;
+            const arch = 0.045 * Math.sin(u * Math.PI) * (1 - v * v);
+            const wx = bx + (wdx * fx + fwd[0] * fy + wnx * arch) * sc;
+            const wy = by + (wdy * fx + fwd[1] * fy + wny * arch) * sc;
+            const wz = bz + (wdz * fx + fwd[2] * fy + wnz * arch) * sc;
+
+            const isRim = (u > 0.80) || (Math.abs(v) > 0.78 && u > 0.20);
+            const isSpot = isRim && u > 0.82 && u < 0.95 && (Math.sin(v * 9.5) > 0.55);
+            let r, g, b;
+            if (isSpot) { r = 255; g = 250; b = 228; }
+            else if (isRim) { r = 56 * wingLit; g = 28 * wingLit; b = 108 * wingLit; }
+            else {
+              const irid = clamp01(u * 1.15 - 0.12 + 0.14 * Math.sin(totalTime * 2.2 + v * 2.0));
+              r = mix(255, 88, irid) * wingLit;
+              g = mix(212, 242, irid) * wingLit;
+              b = mix(118, 255, irid) * wingLit;
+            }
+            setGridVert(k++, wx, wy, wz, r, g, b);
+          }
+        }
+        flushGridQuads(uN, vN, pid, 1, false);
+
+        // Заднее крыло с изящным хвостиком парусника (герметичные квады!)
+        pid++;
+        const huN = 14, hvN = 9;
+        k = 0;
+        for (let iu = 0; iu < huN; iu++) {
+          const u = iu / (huN - 1);
+          const yLead = -0.02 - 0.10 * u;
+          const tail = -0.22 * Math.exp(-Math.pow((u - 0.44) / 0.12, 2));
+          const yTrail = -0.22 - 0.62 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.78)), 0.85) + tail;
+          const taper = u < 0.999 ? Math.pow(Math.sin(Math.PI * Math.pow(u, 0.68)), 0.35) : 0;
+          const yMid = 0.5 * (yLead + yTrail);
+          const yHalf = 0.5 * (yLead - yTrail) * taper;
+          const fx = 0.04 + 0.92 * u;
+
+          for (let iv = 0; iv < hvN; iv++) {
+            const v = (iv / (hvN - 1)) * 2 - 1;
+            const fy = yMid + v * yHalf;
+            const arch = 0.035 * Math.sin(u * Math.PI) * (1 - v * v);
+            const wx = bx + (wdx * fx + fwd[0] * fy + wnx * arch) * sc;
+            const wy = by + (wdy * fx + fwd[1] * fy + wny * arch) * sc;
+            const wz = bz + (wdz * fx + fwd[2] * fy + wnz * arch) * sc;
+
+            const isRim = (u > 0.76) || (v < -0.74);
+            const isEye = (u > 0.46 && u < 0.72 && v < -0.18 && v > -0.64);
+            let r, g, b;
+            if (isEye) { r = 255 * wingLit; g = 224 * wingLit; b = 128 * wingLit; }
+            else if (isRim) { r = 52 * wingLit; g = 24 * wingLit; b = 98 * wingLit; }
+            else {
+              const irid = clamp01(u * 1.1);
+              r = mix(252, 112, irid) * wingLit;
+              g = mix(196, 232, irid) * wingLit;
+              b = mix(128, 255, irid) * wingLit;
+            }
+            setGridVert(k++, wx, wy, wz, r, g, b);
+          }
+        }
+        flushGridQuads(huN, hvN, pid, 1, false);
+      }
+
+      // 2. Тёмно-золотистое тельце и изогнутые усики бабочки
+      pid++;
+      for (let iu = 0; iu < 24; iu++) {
+        const s = (iu / 23) * 0.90 - 0.50;
+        const rad = 0.058 * Math.sin(Math.PI * ((iu + 1) / 25));
+        for (let iv = 0; iv < 8; iv++) {
+          const a = (2 * Math.PI * iv) / 8;
+          const ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
+          const wx = bx + (fwd[0] * s + right[0] * ca + up[0] * sa) * sc;
+          const wy = by + (fwd[1] * s + right[1] * ca + up[1] * sa) * sc;
+          const wz = bz + (fwd[2] * s + right[2] * ca + up[2] * sa) * sc;
+          plotRgb(wx, wy, wz, s > 0.25 ? 255 : 98, s > 0.25 ? 228 : 66, s > 0.25 ? 168 : 112, pid, 2);
+        }
+      }
+      for (let side = -1; side <= 1; side += 2) {
+        pid++;
+        for (let k = 0; k < 10; k++) {
+          const u = k / 9;
+          const wx = bx + (fwd[0] * (0.40 + 0.34 * u) + right[0] * side * (0.04 + 0.22 * u * u) + up[0] * 0.14 * u) * sc;
+          const wy = by + (fwd[1] * (0.40 + 0.34 * u) + right[1] * side * (0.04 + 0.22 * u * u) + up[1] * 0.14 * u) * sc;
+          const wz = bz + (fwd[2] * (0.40 + 0.34 * u) + right[2] * side * (0.04 + 0.22 * u * u) + up[2] * 0.14 * u) * sc;
+          plotRgb(wx, wy, wz, 255, 232, 184, pid, 2);
+        }
+      }
+      curGroupId = 0;
+    }
+
+    // === 2. НАТИВНАЯ 3D ПЧЕЛА ИЗ АЛМАЗНОЙ МОЗАИКИ (СЦЕНА 4 — РОМАШКИ) ===
+    const bee = {
+      active: false, state: 'idle', stateT: 0, dur: 2.1,
+      curIdx: 0, nextIdx: 0,
+      p0: [-1.5, 1.3, 0.9], p1: [-0.8, 1.4, 1.0], p2: [-0.2, 1.2, 0.5], p3: [0, 1.0, 0],
+      pos: [-1.5, 1.3, 0.9], fwd: [0.8, -0.1, -0.5], up: [0, 1, 0],
+      wingPhase: 0, dustTimer: 0,
+      order: [0, 1, 7, 2, 10, 4, 13, 3, 5], orderStep: 0
+    };
+
+    function resetBee() {
+      bee.active = false; bee.state = 'idle'; bee.stateT = 0;
+      bee.orderStep = 0; bee.wingPhase = 0; bee.dustTimer = 0;
+    }
+
+    function launchBeeFlight(fromPos, toIdx, isEntry) {
+      const target = getDaisyPerch(toIdx);
+      const hoverPos = [target.pos[0] + target.up[0] * 0.16, target.pos[1] + target.up[1] * 0.16, target.pos[2] + target.up[2] * 0.16];
+      bee.state = 'flying';
+      bee.stateT = 0;
+      bee.dur = isEntry ? 2.05 : 1.90;
+      bee.nextIdx = toIdx;
+      bee.p0 = [fromPos[0], fromPos[1], fromPos[2]];
+      bee.p3 = hoverPos;
+
+      const side = (bee.orderStep % 2 === 0 ? 1 : -1);
+      const midX = (fromPos[0] + hoverPos[0]) * 0.5;
+      const midZ = (fromPos[2] + hoverPos[2]) * 0.5;
+      const peakY = Math.max(fromPos[1], hoverPos[1]) + 0.46;
+      bee.p1 = [mix(fromPos[0], midX, 0.5) + side * 0.44, peakY + 0.08, mix(fromPos[2], midZ, 0.5) + 0.46];
+      bee.p2 = [mix(midX, hoverPos[0], 0.5) - side * 0.24, peakY - 0.04, mix(midZ, hoverPos[2], 0.5) + 0.34];
+    }
+
+    function updateBee(dt) {
+      if (activeScene !== 4) { if (bee.active) resetBee(); return; }
+      if (sceneMode === 'dissolving') return; // При переключении сцены пчела рассыпается мозаикой вместе с ромашками!
+
+      if (!bee.active) {
+        if (sceneAge >= 2.15) {
+          bee.active = true;
+          bee.orderStep = 0;
+          launchBeeFlight([-1.48, 1.32, 0.88], bee.order[0], true);
+        } else return;
+      }
+
+      bee.stateT += dt;
+
+      if (bee.state === 'flying') {
+        const rawT = clamp01(bee.stateT / bee.dur);
+        const t = easeInOutCubic(rawT);
+        const res = evalBezier3(bee.p0, bee.p1, bee.p2, bee.p3, t);
+
+        bee.wingPhase += dt * 155;
+        const buzzY = Math.sin(totalTime * 15.5) * 0.018 * (1 - rawT * 0.5);
+        const buzzX = Math.cos(totalTime * 11.2) * 0.016 * (1 - rawT * 0.5);
+        bee.pos = [res.pos[0] + buzzX, res.pos[1] + buzzY, res.pos[2]];
+
+        const vlen = Math.hypot(res.vel[0], res.vel[1], res.vel[2]);
+        if (vlen > 0.02) {
+          const tf = norm3(res.vel[0], res.vel[1] * 0.45, res.vel[2]);
+          bee.fwd = norm3(
+            mix(bee.fwd[0], tf[0], Math.min(1, dt * 10)),
+            mix(bee.fwd[1], tf[1], Math.min(1, dt * 10)),
+            mix(bee.fwd[2], tf[2], Math.min(1, dt * 10))
+          );
+        }
+        bee.up = [0, 1, 0];
+
+        bee.dustTimer += dt;
+        if (bee.dustTimer > 0.07) {
+          bee.dustTimer = 0;
+          spawnCreatureDust(bee.pos[0], bee.pos[1], bee.pos[2], '#ffe484', 1, 14);
+        }
+
+        if (rawT >= 1.0) { bee.state = 'hovering'; bee.stateT = 0; bee.dur = 0.55; }
+      } else if (bee.state === 'hovering') {
+        const rawT = clamp01(bee.stateT / bee.dur);
+        const e = easeInOutCubic(rawT);
+        const target = getDaisyPerch(bee.nextIdx);
+        const lift = (1 - e) * 0.16 + Math.sin(totalTime * 18) * 0.010 * (1 - e);
+        bee.pos = [target.pos[0] + target.up[0]*lift, target.pos[1] + target.up[1]*lift, target.pos[2] + target.up[2]*lift];
+        bee.up = norm3(mix(0, target.up[0], e), mix(1, target.up[1], e), mix(0, target.up[2], e));
+        bee.wingPhase += dt * mix(155, 95, e);
+
+        if (rawT >= 1.0) {
+          bee.state = 'perched';
+          bee.stateT = 0;
+          bee.dur = 2.4 + Math.random() * 0.9;
+          bee.curIdx = bee.nextIdx;
+        }
+      } else if (bee.state === 'perched') {
+        const perch = getDaisyPerch(bee.curIdx);
+        bee.pos = [perch.pos[0] + Math.sin(bee.stateT * 4.5) * 0.014, perch.pos[1], perch.pos[2] + Math.cos(bee.stateT * 3.8) * 0.012];
+        bee.up = perch.up;
+        bee.wingPhase += dt * (Math.sin(bee.stateT * 3.2) > 0.65 ? 90 : 8);
+
+        if (bee.stateT >= bee.dur) {
+          bee.orderStep = (bee.orderStep + 1) % bee.order.length;
+          const nextIdx = bee.order[bee.orderStep];
+          spawnCreatureDust(bee.pos[0], bee.pos[1], bee.pos[2], '#ffd866', 6, 28);
+          launchBeeFlight(bee.pos, nextIdx, false);
+        }
+      }
+    }
+
+    // Растеризация 3D-пчелы НАПРЯМУЮ в общий Z-буфер ромашек (из тех же ювелирных кристаллов!)
+    function rasterizeBee3D(pulse) {
+      if (!bee.active) return;
+
+      const fwd = norm3(bee.fwd[0], bee.fwd[1], bee.fwd[2]);
+      let right = cross3(fwd, bee.up);
+      if (Math.hypot(right[0], right[1], right[2]) < 0.01) right = [1, 0, 0];
+      right = norm3(right[0], right[1], right[2]);
+      const up = norm3(...cross3(right, fwd));
+
+      const bx = bee.pos[0], by = bee.pos[1], bz = bee.pos[2];
+      const bsc = 0.215;
+      const isFlying = bee.state !== 'perched';
+      curGroupId = 300;
+      let pid = 980;
+
+      // 1. Герметичное 3D полосатое тельце пчелы (медовый янтарь + тёмный шоколад!)
+      pid++;
+      const uN = 20, vN = 14;
+      let bk = 0;
+      for (let iu = 0; iu < uN; iu++) {
+        const u = iu / (uN - 1);
+        const zLoc = -0.84 + 1.54 * u;
+        let rad, yC;
+        if (u < 0.58) {
+          const t = u / 0.58;
+          rad = 0.38 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.78);
+          yC = -0.02 + 0.06 * Math.sin(t * Math.PI);
+        } else if (u < 0.84) {
+          const t = (u - 0.58) / 0.26;
+          rad = 0.28 + 0.08 * Math.sin(t * Math.PI);
+          yC = 0.04 + 0.04 * Math.sin(t * Math.PI);
+        } else {
+          const t = (u - 0.84) / 0.16;
+          rad = 0.26 * Math.sqrt(Math.max(0, 1 - Math.pow(t, 1.6)));
+          yC = 0.02;
+        }
+        const isDark = (u < 0.12) || (u > 0.24 && u < 0.37) || (u > 0.48 && u < 0.60) || (u > 0.83);
+
+        for (let iv = 0; iv < vN; iv++) {
+          const a = (2 * Math.PI * iv) / vN, ca = Math.cos(a), sa = Math.sin(a);
+          const rx = rad * ca, ry = yC + rad * sa * 0.92;
+          const wx = bx + (right[0] * rx + up[0] * ry + fwd[0] * zLoc) * bsc;
+          const wy = by + (right[1] * rx + up[1] * ry + fwd[1] * zLoc) * bsc;
+          const wz = bz + (right[2] * rx + up[2] * ry + fwd[2] * zLoc) * bsc;
+          computeLight(right[0]*ca + up[0]*sa, right[1]*ca + up[1]*sa, right[2]*ca + up[2]*sa);
+
+          if (isDark) {
+            const l = 0.26 + 0.74 * _ldiff + 0.36 * _lrim;
+            setGridVert(bk++, wx, wy, wz, 52 * l, 28 * l, 14 * l);
+          } else {
+            const l = 0.38 + 0.62 * _ldiff + 0.28 * _lrim + pulse * 0.06;
+            setGridVert(bk++, wx, wy, wz, 255 * l, 204 * l, 46 * l);
+          }
+        }
+      }
+      flushGridQuads(uN, vN, pid, 2, true);
+
+      // Усики и крошечный блик глаз
+      for (let side = -1; side <= 1; side += 2) {
+        const ex = bx + (right[0]*side*0.16 + up[0]*0.10 + fwd[0]*0.66) * bsc;
+        const ey = by + (right[1]*side*0.16 + up[1]*0.10 + fwd[1]*0.66) * bsc;
+        const ez = bz + (right[2]*side*0.16 + up[2]*0.10 + fwd[2]*0.66) * bsc;
+        plotRgb(ex, ey, ez, 255, 255, 255, pid, 2);
+
+        pid++;
+        for (let k = 0; k < 8; k++) {
+          const u = k / 7;
+          const rx = side * (0.10 + 0.26 * u), ry = 0.16 + 0.22 * u - 0.06 * u * u, rz = 0.64 + 0.30 * u;
+          plotRgb(
+            bx + (right[0]*rx + up[0]*ry + fwd[0]*rz) * bsc,
+            by + (right[1]*rx + up[1]*ry + fwd[1]*rz) * bsc,
+            bz + (right[2]*rx + up[2]*ry + fwd[2]*rz) * bsc,
+            72, 42, 22, pid, 2
+          );
+        }
+      }
+
+      // 2. 3D хрустальные мерцающие крылышки пчелы (воздушная мозаичная сетка + яркий кант!)
+      curGroupId = 301;
+      for (let side = -1; side <= 1; side += 2) {
+        pid++;
+        const flap = isFlying
+          ? (0.14 + 1.06 * (0.5 + 0.5 * Math.sin(bee.wingPhase)))
+          : (0.46 + 0.10 * Math.sin(bee.wingPhase));
+        const sweep = isFlying ? -0.32 : -0.64;
+        const cf = Math.cos(flap), sf = Math.sin(flap);
+        computeLight(-side*right[0]*sf + up[0]*cf, -side*right[1]*sf + up[1]*cf, -side*right[2]*sf + up[2]*cf);
+        const wLit = clamp01(0.56 + 0.44 * _ldiff + 0.32 * _lrim);
+
+        for (let iu = 0; iu < 26; iu++) {
+          const u = iu / 25;
+          const hw = 0.30 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.68)), 0.72);
+          for (let iv = 0; iv < 14; iv++) {
+            const v = (iv / 13) * 2 - 1;
+            const isRim = (u > 0.82) || (Math.abs(v) > 0.72);
+            // Пропускаем часть внутренних плиток, чтобы крылышки ощущались полупрозрачными и воздушными в том же мозаичном стиле!
+            if (!isRim && (iu + iv) % 2 === 0) continue;
+
+            const rx = side * (0.16 + 1.08 * u * cf);
+            const ry = 0.26 + 1.08 * u * sf + (1 - v * v) * 0.04;
+            const rz = 0.08 + u * sweep + v * hw;
+            const wx = bx + (right[0]*rx + up[0]*ry + fwd[0]*rz) * bsc;
+            const wy = by + (right[1]*rx + up[1]*ry + fwd[1]*rz) * bsc;
+            const wz = bz + (right[2]*rx + up[2]*ry + fwd[2]*rz) * bsc;
+            plotRgb(wx, wy, wz, 224 * wLit, 244 * wLit, 255 * wLit, pid, 2);
+          }
+        }
+      }
+      curGroupId = 0;
+    }
+
+    function renderCreatureDust(ctx2d, dt) {
+      if (creatureDust.length === 0) return;
+      ctx2d.save();
+      ctx2d.globalCompositeOperation = 'lighter';
+      let write = 0;
+      for (let i = 0; i < creatureDust.length; i++) {
+        const d = creatureDust[i];
+        d.life += dt;
+        if (d.life >= d.maxLife) continue;
+        d.x += d.vx * dt; d.y += d.vy * dt;
+        d.vx *= Math.pow(0.35, dt);
+        const p = d.life / d.maxLife;
+        ctx2d.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+        ctx2d.fillStyle = d.col;
+        ctx2d.beginPath();
+        ctx2d.arc(d.x, d.y, d.r * (1 - p * 0.4), 0, Math.PI * 2);
+        ctx2d.fill();
+        creatureDust[write++] = d;
+      }
+      creatureDust.length = write;
+      ctx2d.restore();
+    }
+
+    // === СЛОЙ ЭФФЕКТОВ (#fx): ВИХРИ, ПОЛЁТ ЛЕПЕСТКОВ РОМАШЕК СЛЕВА СВЕРХУ, ПАРЯЩИЕ ЛЕПЕСТКИ И РАССЫПАНИЕ ===
+    function renderFxLayer(dt, pulse) {
+      fxCtx.clearRect(0, 0, W, H);
+      fxCtx.save();
+      fxCtx.globalCompositeOperation = 'lighter';
+      const minDim = Math.min(W, H);
+
+      // 1. Вспышки зарождения
+      if (sceneMode !== 'dissolving' && sceneAge < 2.8) {
+        for (let ci = 0; ci < gatherCenters.length; ci++) {
+          const gc = gatherCenters[ci];
+          const lt = sceneAge - gc.delay;
+          if (lt <= 0 || lt >= 2.4) continue;
+          const pIn = easeOutCubic(clamp01(lt / 1.0));
+          const pOut = 1 - easeInOutCubic(clamp01((lt - 1.0) / 1.4));
+          const a = pIn * pOut * 0.34;
+          if (a > 0.005) {
+            const rad = minDim * (0.06 + 0.16 * pIn);
+            const g = fxCtx.createRadialGradient(gc.x, gc.y, 0, gc.x, gc.y, rad);
+            g.addColorStop(0, `rgba(255, 236, 220, ${a.toFixed(3)})`);
+            g.addColorStop(0.45, `rgba(${gc.rgb[0]},${gc.rgb[1]},${gc.rgb[2]},${(a * 0.65).toFixed(3)})`);
+            g.addColorStop(1, `rgba(${gc.rgb[0]},${gc.rgb[1]},${gc.rgb[2]},0)`);
+            fxCtx.fillStyle = g;
+            fxCtx.beginPath();
+            fxCtx.arc(gc.x, gc.y, rad, 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+        }
+      }
+
+      // 2. Вихри притяжения (Роза, Пионы, Тюльпаны)
+      if (sceneMode !== 'dissolving' && sceneAge < 2.95 && gatherParticles.length > 0) {
+        fxCtx.font = `700 ${Math.max(6, Math.round(textCell * 1.15))}px "SF Mono", Menlo, Consolas, monospace`;
+        fxCtx.textAlign = 'center';
+        fxCtx.textBaseline = 'middle';
+
+        for (let i = 0; i < gatherParticles.length; i++) {
+          const p = gatherParticles[i];
+          const lt = (sceneAge - p.delay) / p.dur;
+          if (lt < 0 || lt > 1.05) continue;
+          const e = easeInOutCubic(clamp01(lt));
+          const r = mix(p.startR, p.targetR, e);
+          const ang = mix(p.startAngle, p.targetAngle, e);
+          const x = p.cx + Math.cos(ang) * r;
+          const y = p.cy + Math.sin(ang) * r * 0.92;
+          const alpha = clamp01(lt * 3.2) * clamp01((1.05 - lt) * 3.2) * 0.92;
+          const col = `rgb(${p.rgb[0]},${p.rgb[1]},${p.rgb[2]})`;
+
+          if (p.inited && alpha > 0.04 && activeScene !== 2) {
+            fxCtx.strokeStyle = col;
+            fxCtx.globalAlpha = alpha * 0.28;
+            fxCtx.lineWidth = 1.25;
+            fxCtx.beginPath();
+            fxCtx.moveTo(p.prevX, p.prevY);
+            fxCtx.lineTo(x, y);
+            fxCtx.stroke();
+          }
+          if (alpha > 0.02) {
+            fxCtx.globalAlpha = alpha;
+            fxCtx.fillStyle = col;
+            if (p.ch) fxCtx.fillText(p.ch, x, y);
+            else fxCtx.fillRect(x - p.size * 0.5, y - p.size * 0.5, p.size, p.size);
+          }
+          p.prevX = x; p.prevY = y; p.inited = true;
+        }
+      }
+
+      // 3. ТОЧНАЯ АНИМАЦИЯ ПОЯВЛЕНИЯ РОМАШЕК (ИЗ 1000020614.mp4):
+      // Поток белых вытянутых лепестков летит по дуге СЛЕВА СВЕРХУ и садится на каждый золотой бутон!
+      if (activeScene === 4 && sceneMode !== 'dissolving' && sceneAge < 3.4 && daisyFlyPetals.length > 0) {
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'source-over';
+        for (let i = 0; i < daisyFlyPetals.length; i++) {
+          const fp = daisyFlyPetals[i];
+          const lt = (sceneAge - fp.startT) / fp.dur;
+          if (lt < 0 || lt > 1.0) continue;
+
+          const t = easeInOutCubic(lt);
+          const omt = 1 - t;
+          // Квадратичная кривая Безье + лёгкое трепетание лепестка на ветру
+          const flutter = Math.sin(lt * 10 + fp.flutterPhase) * 8 * (1 - t);
+          const x = omt * omt * fp.sx + 2 * omt * t * fp.ctrlX + t * t * fp.ex + flutter;
+          const y = omt * omt * fp.sy + 2 * omt * t * fp.ctrlY + t * t * fp.ey + flutter * 0.5;
+          const rot = fp.rot0 + lt * fp.rotSpeed;
+          const alpha = clamp01(lt * 5.0) * clamp01((1.0 - lt) * 6.0) * 0.94;
+          const flip = 0.45 + 0.55 * Math.abs(Math.cos(lt * 7 + fp.flutterPhase));
+
+          fxCtx.save();
+          fxCtx.translate(x, y);
+          fxCtx.rotate(rot);
+          fxCtx.scale(1, flip);
+          fxCtx.globalAlpha = alpha;
+          fxCtx.fillStyle = '#f9f7f0';
+          fxCtx.fillRect(-fp.len * 0.45, -fp.wid * 0.42, fp.len * 0.9, fp.wid * 0.84);
+          fxCtx.restore();
+        }
+        fxCtx.restore();
+      }
+
+      // 4. Парящие лепестки вокруг Тюльпанов (2), Лилий (3) и Ромашек (4)
+      if (sceneMode !== 'dissolving' && (activeScene === 2 || activeScene === 3 || activeScene === 4)) {
+        const op = clamp01((sceneAge - 0.8) / 1.5);
+        if (op > 0.02) {
+          for (let i = 0; i < ambientPetals.length; i++) {
+            const p = ambientPetals[i];
+            p.x += (p.vx + Math.sin(totalTime * 0.9 + p.phase) * 0.012) * dt;
+            p.y += p.vy * dt;
+            p.rot += p.vrot * dt;
+            if (p.y > 1.06) { p.y = -0.06; p.x = Math.random(); }
+            if (p.x > 1.06) p.x = -0.06;
+            if (p.x < -0.06) p.x = 1.06;
+
+            const px = p.x * W, py = p.y * H;
+            fxCtx.save();
+            fxCtx.translate(px, py);
+            fxCtx.rotate(p.rot);
+            fxCtx.globalAlpha = p.alpha * op * (0.75 + 0.25 * pulse);
+
+            if (activeScene === 2) {
+              fxCtx.fillStyle = i % 2 === 0 ? '#ffa8bc' : '#f47292';
+              fxCtx.fillRect(-p.size * 0.6, -p.size * 0.4, p.size * 1.2, p.size * 0.8);
+            } else if (activeScene === 4) {
+              fxCtx.fillStyle = i % 4 === 0 ? '#ffdc82' : '#f9f6ee';
+              fxCtx.beginPath();
+              fxCtx.ellipse(0, 0, p.size * 0.85, p.size * 0.34, 0, 0, Math.PI * 2);
+              fxCtx.fill();
+            } else {
+              // Тонкие 4-лучевые звёздочки-блики и пыльца вокруг светящихся лилий
+              const r = p.size * 0.72;
+              fxCtx.strokeStyle = i % 2 === 0 ? '#ffc4ec' : '#ffe8b0';
+              fxCtx.lineWidth = 1.0;
+              fxCtx.beginPath();
+              fxCtx.moveTo(-r, 0); fxCtx.lineTo(r, 0);
+              fxCtx.moveTo(0, -r); fxCtx.lineTo(0, r);
+              fxCtx.stroke();
+              fxCtx.fillStyle = '#fff5fc';
+              fxCtx.beginPath();
+              fxCtx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
+              fxCtx.fill();
+            }
+            fxCtx.restore();
+          }
+        }
+      }
+
+      // 5. Поток улетающих частиц при переключении сцен
+      if (dissolveParticles.length > 0) {
+        fxCtx.font = `700 ${Math.max(6, Math.round(textCell * 1.12))}px "SF Mono", Menlo, Consolas, monospace`;
+        fxCtx.textAlign = 'center';
+        fxCtx.textBaseline = 'middle';
+
+        let write = 0;
+        for (let i = 0; i < dissolveParticles.length; i++) {
+          const p = dissolveParticles[i];
+          p.prevX = p.x; p.prevY = p.y;
+          p.vx += p.accelX * dt; p.vy += p.accelY * dt;
+          const swY = Math.sin(totalTime * p.swirlFreq + p.swirlPhase) * p.swirlAmp;
+          const swX = Math.cos(totalTime * (p.swirlFreq * 0.7) + p.swirlPhase) * (p.swirlAmp * 0.28);
+          p.x += (p.vx + swX) * dt;
+          p.y += (p.vy + swY) * dt;
+          p.alpha -= p.fade * dt;
+
+          if (p.alpha > 0.015 && p.x > -60 && p.x < W + 60 && p.y > -60 && p.y < H + 60) {
+            fxCtx.strokeStyle = p.color;
+            fxCtx.globalAlpha = p.alpha * 0.24;
+            fxCtx.lineWidth = Math.max(1, p.size * 0.28);
+            fxCtx.beginPath();
+            fxCtx.moveTo(p.prevX, p.prevY);
+            fxCtx.lineTo(p.x, p.y);
+            fxCtx.stroke();
+
+            fxCtx.globalAlpha = p.alpha;
+            fxCtx.fillStyle = p.color;
+            if (p.ch) fxCtx.fillText(p.ch, p.x, p.y);
+            else fxCtx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+            dissolveParticles[write++] = p;
+          }
+        }
+        dissolveParticles.length = write;
+      }
+
+      fxCtx.restore();
+      renderCreatureDust(fxCtx, dt);
+    }
+
+    function updateGlow() {
+      glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+      glowCtx.drawImage(sceneCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+    }
+
+    // === ГЛАВНЫЙ ЦИКЛ (60-120 FPS) ===
+    let totalTime = 0;
+    let lastNow = performance.now();
+
+    function tick(now) {
+      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      const nowSec = now / 1000;
+
+      if (!document.hidden) {
+        totalTime += dt;
+
+        if (!isDragging) {
+          const spinSpeed = activeScene === 0 ? (0.30 + audioPulse * 0.14) : 0.24;
+          autoYaw += dt * spinSpeed;
+          userYaw += yawVel * dt;
+          userPitch = Math.max(-0.48, Math.min(1.36, userPitch + pitchVel * dt));
+          yawVel *= Math.pow(0.08, dt);
+          pitchVel *= Math.pow(0.06, dt);
+
+          const basePitch = SCENES[activeScene].basePitch;
+          if (nowSec - lastInteractTime > 4.5) {
+            userPitch = mix(userPitch, basePitch, Math.min(1, dt * 0.65));
+          }
+        }
+
+        if (sceneMode === 'dissolving') {
+          dissolveAge += dt;
+          if (dissolveAge >= CONFIG.transitionHandoff) {
+            beginEnterScene(targetScene);
+          }
+        } else {
+          sceneAge += dt;
+          if (titlePhase === 'enter' && totalTime > 2.35) {
+            setTitlePhase('idle');
+          }
+          if (sceneMode === 'entering' && sceneAge > 6.8) {
+            sceneMode = 'alive';
+          }
+        }
+
+        const pulse = sampleMusicFeel(totalTime);
+        accentHeart.style.transform = `scale(${(1 + pulse * 0.36).toFixed(3)})`;
+
+        if (activeScene === 1) updateButterfly(dt);
+        else if (activeScene === 4) updateBee(dt);
+
+        renderBackground(totalTime, pulse);
+        renderLilySmoke(totalTime, dt, pulse);
+        renderActiveScene(pulse);
+        renderFxLayer(dt, pulse);
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    beginEnterScene(0);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
